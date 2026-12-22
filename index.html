@@ -3638,7 +3638,7 @@ function mineral(p,w,h,mist){
   }
   p.putImageData(pixels,0,0);
 }
-const skylight=["#75beff","#8af3ff","#c1f983","#ffae50","#c8e6ff","#c195ff","#ff5750"];
+const skylight=["#ffb449","#8af3ff","#c1f983","#ffae50","#c8e6ff","#c195ff","#ff5750"];
 function finishStone(pen,level,map,density){
   const k=touchUI?128:256,grain=scenicPlate("grain",k,k,(p,w,h)=>mineral(p,w,h,false));
   if(!grain)return;
