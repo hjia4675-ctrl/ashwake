@@ -705,12 +705,9 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
     pen.save();pen.beginPath();
     for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++)if(map.owners[tileIndex(x,y)]===n.number)pen.rect(x*TILE,y*TILE,TILE,TILE);
     pen.clip();
-    const lighting=pen.createLinearGradient(left,top,left+w*.68,top+h);
-    lighting.addColorStop(0,floorMaterial[level]+"32");lighting.addColorStop(.48,tint+"05");lighting.addColorStop(1,"#09061562");
+    const lighting=pen.createRadialGradient(n.x,n.y,0,n.x,n.y,Math.min(w,h)*.48);
+    lighting.addColorStop(0,tint+"14");lighting.addColorStop(1,tint+"00");
     pen.fillStyle=lighting;pen.fillRect(left,top,w,h);
-    const halo=pen.createRadialGradient(n.x,n.y,80,n.x,n.y,w*.58);
-    halo.addColorStop(0,"#00000000");halo.addColorStop(.6,"#09081219");halo.addColorStop(1,"#080611ac");
-    pen.fillStyle=halo;pen.fillRect(left,top,w,h);
 
     switch(n.form){
       case "landing":
@@ -884,7 +881,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
     for(const d of [-2,-1,0,1,2]){
       const x=d*33-rake*h*.36;
       const beam=pen.createLinearGradient(x,0,x,h*.95);
-      beam.addColorStop(0,color+"28");beam.addColorStop(.52,color+"10");beam.addColorStop(1,color+"00");
+      beam.addColorStop(0,color+"00");beam.addColorStop(.32,color+"1a");beam.addColorStop(1,color+"00");
       pen.fillStyle=beam;pen.fillRect(x,0,d%2?10:26,h);
     }
     pen.restore();
@@ -910,18 +907,8 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
         if((x+y)%2)ellipse(px+25,py+27,15,4,color+"24");
       }else{
         if(type===3){
-          // A continuous stone plinth follows the cutout, including notches beside doors.
-          pen.fillStyle="#0f0c1699";pen.fillRect(px,py,TILE,TILE);
-          for(let j=0;j<4;j++){
-            const adjacent=k+[-MAZE_COLS,1,MAZE_COLS,-1][j];
-            if(!map.cells[adjacent])continue;
-            pen.save();pen.translate(px+26,py+26);pen.rotate(j*Math.PI/2);
-            pen.fillStyle="#17151d";pen.fillRect(-26,-26,52,17);
-            pen.fillStyle="#554542";pen.fillRect(-26,-25,52,5);
-            pen.fillStyle="#c19060aa";pen.fillRect(-26,-25,52,1.4);pen.fillRect(-26,-14,52,1);
-            for(let i=-23;i<26;i+=13)pen.fillRect(i,-20,2,6);
-            pen.restore();
-          }
+          // Return the corners to the underlying landscape; the outer wall already follows this cut.
+
           const inward=Math.sign(n.tx-x),up=Math.sign(n.ty-y);
           if(!map.cells[k+inward]||!map.cells[k+up*MAZE_COLS])continue;
           paintBrazier(pen,px+26,py+22,color,true);
@@ -3220,7 +3207,7 @@ const spriteSilhouettes=new Map([
   [beasts.bell.frame,[[0,-85],[10,-69],[26,-80],[24,-58],[42,-51],[38,-38],[49,-20],[34,-18],[41,6],[12,5],[1,-7],[-10,6],[-42,5],[-33,-19],[-48,-21],[-38,-38],[-43,-51],[-24,-58],[-26,-80],[-10,-69]]]
 ]);
 const scenery=document.createElement("canvas");
-const roomMural=document.createElement("canvas");
+
 const glowSheet=document.createElement("canvas"), glowStamps=new Map();
 const GLOW_SIZE=48, GLOW_COLUMNS=6, GLOW_CAPACITY=GLOW_COLUMNS*GLOW_COLUMNS;
 let glowPen;
@@ -3362,86 +3349,154 @@ function sprite(frame,x,y,size,face,fallback,tilt=0,mob=null){
   ctx.restore();
 }
 
-function paintPaving(pen,map,level,img,first=0,end=MAZE_ROWS,leftmost=0,rightmost=MAZE_COLS){
-  const sample=img?Math.max(1,Math.round(img.height*.065)):0;
-  for(let y=first;y<end;y++)for(let x=leftmost;x<rightmost;x++){
-    const k=tileIndex(x,y);
-    if(!map.cells[k])continue;
-    const left=x*TILE,top=y*TILE;
-    pen.fillStyle=stoneColors[level];
-    pen.fillRect(left,top,TILE,TILE);
-    if(img){
-      const sx=img.width*(level===0?.15:.32)+(x%3)*sample,sy=img.height*.31+(y%5)*sample;
-      pen.globalAlpha=.82;
-      pen.drawImage(img,sx,sy,sample,sample,left,top,TILE,TILE);
-      pen.globalAlpha=1;
-    }
-    const tone=(x*19+y*13+x*y)%5;
-    if(tone===0||tone===3){
-      pen.fillStyle=tone===0?"#eec5a90b":"#150d1d18";
-      pen.fillRect(left,top,TILE,TILE);
-    }
-    pen.fillStyle="#17111b71";pen.fillRect(left,top,TILE,1);pen.fillRect(left,top,1,TILE);
-    pen.fillStyle="#e0c0ae15";pen.fillRect(left+1,top+1,TILE-1,1);
-  }
-}
-// Atlas margins meet the walkable floor on each of the seven paintings.
-const reliefEdges=[
-  [.052,.102,.052,.069],[.081,.21,.082,.105],[.063,.185,.063,.096],
-  [.055,.205,.055,.08],[.072,.185,.073,.102],[.092,.143,.09,.092],[.056,.162,.053,.096]
-];
-function* blendRoomArt(pen,map,level,img,density){
-  if(!img)return;
-  const [l,t,r,b]=reliefEdges[level], apron=76;
-  const sx=[0,img.width*l,img.width*(1-r),img.width],sy=[0,img.height*t,img.height*(1-b),img.height];
-  for(const n of map.nodes){
-    const x=n.left*TILE,y=n.top*TILE,w=(n.right-n.left)*TILE,h=(n.bottom-n.top)*TILE;
-    const tw=w+2*apron,th=h+2*apron;
-    const mw=Math.ceil(tw*density),mh=Math.ceil(th*density);
-    if(roomMural.width!==mw)roomMural.width=mw;
-    if(roomMural.height!==mh)roomMural.height=mh;
-    const ink=roomMural.getContext("2d");
-    if(!ink||ink.isContextLost?.())break;
-    ink.setTransform(density,0,0,density,0,0);
-    ink.clearRect(0,0,tw,th);
-    const dx=[0,apron,w+apron,tw],dy=[0,apron,h+apron,th];
+// One painting, one world-space transform. The loading preview and complete map
+// use the same coordinates, including the floor under the passages.
+function paintLandscape(pen,map,level,img){
+  // Anchor the outer scenery to the full expedition footprint, not individual rooms.
+  const left=(Math.min(...map.nodes.map(n=>n.left))-4)*TILE;
+  const right=(Math.max(...map.nodes.map(n=>n.right))+4)*TILE;
+  const top=Math.min(...map.nodes.map(n=>n.top))*TILE;
+  const bottom=Math.max(...map.nodes.map(n=>n.bottom))*TILE;
+  const h=bottom+3*TILE;
+  pen.fillStyle=img?"#0d0b16":stoneColors[level];pen.fillRect(0,0,WORLD_W,WORLD_H);
+  if(img){
+    // Map each part of the painting once. Keep distant landmarks in the perimeter
+    // while letting the unbroken central surface cover the entire playable height.
+    const rim=[[.052,.105,.07],[.083,.225,.12],[.069,.20,.109],[.066,.22,.079],
+               [.09,.204,.13],[.096,.164,.118],[.082,.182,.092]][level];
+    const sx=[0,rim[0]*img.width,(1-rim[0])*img.width,img.width];
+    const sy=[0,rim[1]*img.height,(1-rim[2])*img.height,img.height];
+    const dx=[left,left+4*TILE,right-4*TILE,right],dy=[0,top,bottom,h];
     for(let j=0;j<3;j++)for(let i=0;i<3;i++){
-      ink.drawImage(img,sx[i],sy[j],sx[i+1]-sx[i],sy[j+1]-sy[j],dx[i],dy[j],dx[i+1]-dx[i],dy[j+1]-dy[j]);
+      pen.drawImage(img,sx[i],sy[j],sx[i+1]-sx[i],sy[j+1]-sy[j],dx[i],dy[j],dx[i+1]-dx[i],dy[j+1]-dy[j]);
     }
-    // Fade outer masonry into the abyss and keep every real passage unobstructed.
-    ink.save();ink.globalCompositeOperation="destination-out";
-    for(let side=0;side<4;side++){
-      ink.save();
-      ink.translate(side===1||side===2?tw:0,side>=2?th:0);ink.rotate(side*PI/2);
-      const len=side%2?th:tw;
-      const edge=ink.createLinearGradient(0,0,0,apron);
-      edge.addColorStop(0,"#000");edge.addColorStop(.42,"#0004");edge.addColorStop(.76,"#0000");
-      ink.fillStyle=edge;ink.fillRect(0,0,len,apron);
-      const fade=ink.createLinearGradient(0,apron,0,apron+55);
-      fade.addColorStop(0,"#000");fade.addColorStop(1,"#0000");
-      const count=(len-2*apron)/TILE;
-      for(let i=0;i<count;i++){
-        const tx=side===0?n.left+i:side===1?n.right:side===2?n.right-1-i:n.left-1;
-        const ty=side===0?n.top-1:side===1?n.top+i:side===2?n.bottom:n.bottom-1-i;
-        const outward=side===0?-MAZE_COLS:side===1?1:side===2?MAZE_COLS:-1;
-        const k=tileIndex(tx,ty);
-        ink.fillStyle=fade;
-        if(map.cells[k])ink.fillRect(apron+i*TILE,0,TILE,apron+55);
-        else if(map.cells[k+outward])ink.fillRect(apron+i*TILE,0,TILE,apron-TILE);
-      }
-      ink.restore();
+    const edge=Math.max(1,img.width*.012);
+    for(let j=0;j<3;j++){
+      const sh=sy[j+1]-sy[j],dh=dy[j+1]-dy[j];
+      pen.drawImage(img,0,sy[j],edge,sh,0,dy[j],left,dh);
+      pen.drawImage(img,img.width-edge,sy[j],edge,sh,right,dy[j],WORLD_W-right,dh);
     }
-    for(let j=n.top;j<n.bottom;j++)for(let i=n.left;i<n.right;i++){
-      if(map.features[tileIndex(i,j)]===1||map.features[tileIndex(i,j)]===2)ink.clearRect(apron+i*TILE-x,apron+j*TILE-y,TILE,TILE);
-    }
-    ink.restore();
-    pen.drawImage(roomMural,x-apron,y-apron,tw,th);
-    yield;
+    pen.drawImage(img,0,img.height-2,img.width,2,left,h,right-left,WORLD_H-h);
   }
-  if(touchUI){roomMural.width=1;roomMural.height=1}
+
+  for(const sign of [-1,1]){
+    const x=sign===1?right:left;
+    const fade=pen.createLinearGradient(x-sign*144,0,x+sign*115,0);
+    fade.addColorStop(0,"#09091100");fade.addColorStop(.58,"#090815c4");fade.addColorStop(1,"#0a0915fa");
+    pen.fillStyle=fade;pen.fillRect(x-sign*144,0,sign*740,WORLD_H);
+  }
+  const below=pen.createLinearGradient(0,h-137,0,h+50);
+  below.addColorStop(0,"#09071100");below.addColorStop(1,"#0b0a13fa");
+  pen.fillStyle=below;pen.fillRect(0,h-137,WORLD_W,320);
+  pen.fillStyle=level===4?"#10132249":"#0f101721";
+  pen.fillRect(0,0,WORLD_W,WORLD_H);
+
+  // Dim only the unwalkable part of the landscape. Span ends never depend on room ownership.
+  pen.beginPath();
+  for(let y=0;y<MAZE_ROWS;y++){
+    for(let x=0;x<MAZE_COLS;){
+      if(map.cells[tileIndex(x,y)]){x++;continue}
+      const start=x++;
+      while(x<MAZE_COLS&&!map.cells[tileIndex(x,y)])x++;
+      pen.rect(start*TILE,y*TILE,(x-start)*TILE,TILE);
+    }
+  }
+  pen.fillStyle="#08091767";pen.fill();
 }
-// The abyss, the clockwork and the stone deck move at different depths.
-// Bake small shared surfaces only once; the level cache contains no sky pixels.
+// Collect complete runs, including bends at room entrances. No wall or shadow
+// can cross a walkable tile. The strips share a single coordinate along an edge.
+function landscapeBanks(map){
+  const banks=[];
+  for(let side=0;side<4;side++){
+    const across=side%2===0,rows=across?MAZE_ROWS:MAZE_COLS,cols=across?MAZE_COLS:MAZE_ROWS;
+    const offset=[-MAZE_COLS,1,MAZE_COLS,-1][side];
+    for(let row=1;row<rows-1;row++){
+      let start=-1;
+      for(let col=1;col<cols;col++){
+        const k=across?tileIndex(col,row):tileIndex(row,col);
+        const wall=map.cells[k]&&!map.cells[k+offset]&&map.features[k+offset]!==1&&map.features[k+offset]!==2;
+        if(wall&&start<0)start=col;
+        if(!wall&&start>=0){
+          const u=side<2?start:col,v=row+(side===1||side===2?1:0);
+          banks.push({side,x:(across?u:v)*TILE,y:(across?v:u)*TILE,len:(col-start)*TILE});
+          start=-1;
+        }
+      }
+    }
+  }
+  return banks;
+}
+const bankTones=["#98755c","#6996ba","#8f9c65","#be7952","#b0cadf","#9176be","#b5785d"];
+function paintBank(pen,level,bank){
+  const {x,y,side,len}=bank,stone=bankTones[level],c=spiritColors[level];
+  const high=side===0,depth=high?42:side===2?14:23;
+  pen.save();pen.translate(x,y);pen.rotate(side*PI/2);
+  const shade=pen.createLinearGradient(0,-depth-35,0,high?61:33);
+  shade.addColorStop(0,"#07061100");shade.addColorStop(.32,"#0605138c");
+  shade.addColorStop(.55,"#070613bb");shade.addColorStop(1,"#08061200");
+  pen.fillStyle=shade;
+  pen.beginPath();pen.moveTo(0,-depth);pen.lineTo(-20,-depth-35);pen.lineTo(len+20,-depth-35);
+  pen.lineTo(len,-depth);pen.lineTo(len,0);pen.lineTo(len+26,high?61:33);pen.lineTo(-26,high?61:33);pen.lineTo(0,0);pen.fill();
+  const stonework=pen.createLinearGradient(0,-depth,0,0);
+  stonework.addColorStop(0,stone+"a8");stonework.addColorStop(.13,"#1b1824ec");
+  stonework.addColorStop(.24,stone+"65");stonework.addColorStop(.49,"#201b2ae3");
+  stonework.addColorStop(.91,"#12101dda");stonework.addColorStop(1,stone+"8c");
+  pen.fillStyle=stonework;pen.fillRect(0,-depth,len,depth);
+  pen.fillStyle="#070510c9";pen.fillRect(0,-1,len,3);
+  pen.fillStyle=stone+"b5";pen.fillRect(0,-depth,len,1.5);
+  // Irregular weathered blocks. Decorative noise is independent of encounter RNG.
+  let seed=(x*57+y*43+side*239+level*71)>>>0;
+  const noise=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  // Broken slate, moss and cinders sit against the stonework in irregular clusters.
+  for(let i=0;i<len/24;i++){
+    const u=noise()*len,v=-depth-3-noise()*26;
+    for(let j=0;j<4;j++){
+      const dx=u+noise()*36-18,dy=v-noise()*17,r=1.4+noise()*5;
+      pen.beginPath();pen.moveTo(dx-r,dy);pen.lineTo(dx-r*.5,dy-r*.72);pen.lineTo(dx+r*.55,dy-r*.63);
+      pen.lineTo(dx+r,dy);pen.lineTo(dx+r*.63,dy+r*.61);pen.lineTo(dx-r*.51,dy+r*.4);pen.closePath();
+      pen.fillStyle="#0c081292";pen.fill();
+      pen.beginPath();pen.moveTo(dx-r,dy);pen.lineTo(dx-r*.5,dy-r*.72);pen.lineTo(dx+r*.55,dy-r*.63);
+      pen.strokeStyle=stone+"52";pen.lineWidth=.95;pen.stroke();
+    }
+  }
+
+  for(let pos=0;pos+2<len;){
+    const w=Math.min(len-pos,24+Math.floor(noise()*40));
+    pen.fillStyle=noise()>.5?"#0b071824":stone+"13";pen.fillRect(pos,-depth,w,depth-2);
+    pen.fillStyle="#090a138e";pen.fillRect(pos,-depth,2,depth);
+    pen.fillStyle=stone+"5e";pen.fillRect(pos+2,-depth,1,depth*.63);
+    if(high){
+      pen.fillStyle=stone+"3e";pen.fillRect(pos+4,-depth+10,w-6,2);
+      pen.fillStyle="#0c08156e";pen.fillRect(pos+4,-depth+15,w-6,15);
+    }
+    if(w>30&&noise()<.62){
+      const u=pos+w*.54,v=-depth-1;
+      pen.fillStyle="#0f0b17cb";pen.fillRect(u-9,v,18,depth+3);
+      pen.fillStyle=stone+"6d";pen.fillRect(u-7,v,14,depth-2);
+      pen.fillStyle="#1b1720";pen.fillRect(u-4,v+3,8,depth-8);
+      pen.fillStyle=stone+"bc";pen.fillRect(u-8,v,16,2);
+    }
+    pos+=w;
+  }
+  for(const u of [0,len]){
+    pen.beginPath();pen.ellipse(u,-4,6,6,0,0,TAU);
+    pen.fillStyle="#16141e";pen.fill();pen.strokeStyle=stone+"99";pen.lineWidth=1.2;pen.stroke();
+    pen.fillStyle=stone+"c3";pen.fillRect(u-1.5,-6,3,3);
+  }
+  if(len>=TILE*4){
+    for(let i=1,n=Math.ceil(len/265);i<=n;i++){
+      const u=len*i/(n+1),v=-depth*.6;
+      const aura=pen.createRadialGradient(u,v,0,u,v,97);
+      aura.addColorStop(0,c+"92");aura.addColorStop(.28,c+"39");aura.addColorStop(1,c+"00");
+      pen.fillStyle=aura;pen.fillRect(u-97,v-97,194,194);
+      pen.beginPath();pen.ellipse(u,v,7,5,0,0,TAU);pen.fillStyle="#120e1a";pen.fill();
+      pen.strokeStyle=stone;pen.lineWidth=1.5;pen.stroke();
+      pen.fillStyle=c;pen.fillRect(u-3,v-3,6,6);pen.fillStyle="#fff4cd";pen.fillRect(u-1.5,v-2,3,4);
+    }
+  }
+  pen.restore();
+}
+
 const scenicPlates=new Map();
 function scenicPlate(key,w,h,paint){
   if(scenicPlates.has(key))return scenicPlates.get(key);
@@ -3489,139 +3544,24 @@ function wheel(x,y,r,angle,opacity){
   ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.globalAlpha*=opacity;
   ctx.drawImage(sheet,-r,-r,r*2,r*2);ctx.restore();
 }
-const cityTone=["#221225","#101c42","#082827","#4d1416","#273451","#2a1640","#480c1c"];
-function drawDepth(){
-  const bg=requestArt("belfry","low"),x=camera.x,y=camera.y;
-  const t=smallMotion?0:visualTime,c=cityTone[stage];
-  ctx.save();
-  ctx.fillStyle="#0b0914";ctx.fillRect(x-14,y-14,W+28,H+28);
-  if(bg.complete&&bg.naturalWidth){
-    const k=Math.max((W+135)/bg.naturalWidth,(H+128)/bg.naturalHeight);
-    const w=bg.naturalWidth*k,h=bg.naturalHeight*k;
-    const dx=smallMotion?0:(x/Math.max(1,WORLD_W-W)-.5)*97,dy=smallMotion?0:(y/Math.max(1,WORLD_H-H)-.5)*83;
-    ctx.globalAlpha=.74;ctx.drawImage(bg,x+(W-w)/2-dx,y+(H-h)*.5-dy,w,h);
-    ctx.globalAlpha=1;
-  }
-  ctx.fillStyle=c+"4d";ctx.fillRect(x-14,y-14,W+28,H+28);
-  if(!slowMobile){
-    const chain=scenicPlate("chain",22,288,p=>{
-      for(let i=0;i<16;i++){
-        const v=i*18+9;p.beginPath();p.ellipse(11,v,i%2?2:6,12,0,0,TAU);
-        p.strokeStyle="#080711";p.lineWidth=5;p.stroke();p.strokeStyle="#b5a09866";p.lineWidth=1;p.stroke();
-      }
-    });
-    for(const n of floor.nodes){
-      if(!inView(n.x,n.y,770))continue;
-      for(const sign of [-1,1]){
-        const u=n.x+sign*((n.right-n.left)*TILE*.5+(n.number===1?160:128));
-        const v=n.y+sign*(n.number===0?145:96);
-        if(!inView(u,v,192))continue;
-        const offset=smallMotion?0:(x+W*.5-n.x)*.1;
-        if(chain){
-          ctx.globalAlpha=.75;
-          for(let z=-2;z<=2;z++)ctx.drawImage(chain,u-9+offset,v+z*288-144,18,289);
-          ctx.globalAlpha=1;
-        }
-        if(sign===n.flip||n.kind==="gate"){
-          const r=n.kind==="gate"?132:104;
-          wheel(u+offset,v,r,sign*t*.061,.54);
-          wheel(u+offset+sign*r*.65,v-r*1.21,r*.47,-sign*t*.13,.56);
-        }
-      }
-    }
-  }
-  ctx.restore();
-}
-function paintDepth(pen,map){
-  pen.clearRect(0,0,WORLD_W,WORLD_H);
-  for(const n of map.nodes){
-    const x=n.left*TILE-24,y=n.top*TILE-24,w=(n.right-n.left)*TILE+48,h=(n.bottom-n.top)*TILE+48;
-    // Project the underside only where there is empty air below a floor.
-    const base=y+h-8,g=pen.createLinearGradient(0,base,0,base+92);
-    g.addColorStop(0,"#100c18");g.addColorStop(.45,"#080712ef");g.addColorStop(1,"#0b071000");
-    pen.fillStyle=g;pen.fillRect(x,base,w,92);
-    pen.fillStyle="#0b0913";pen.fillRect(x,y,w,h);
-  }
-}
 
-function paintMasonry(pen,map,level,color,img,first=1,end=MAZE_ROWS-1){
-  for(let y=first;y<end;y++)for(let x=1;x<MAZE_COLS-1;x++){
-    const k=tileIndex(x,y);
-    if(map.cells[k]||map.features[k]===1||map.features[k]===2)continue;
-    const north=map.cells[k-MAZE_COLS],south=map.cells[k+MAZE_COLS],west=map.cells[k-1],east=map.cells[k+1];
-    if(!north&&!south&&!west&&!east)continue;
-    const left=x*TILE,top=y*TILE;
-    pen.fillStyle=stoneColors[level];pen.fillRect(left,top,TILE,TILE);
-    if(img){
-      pen.drawImage(img,img.width*(.05+((x*7+y*13)%13)*.064),0,img.width*.065,img.height*.105,left,top,TILE,TILE);
-    }
-    pen.fillStyle="#19101f48";pen.fillRect(left,top,TILE,TILE);
-    pen.strokeStyle="#16121ac9";pen.lineWidth=2;pen.strokeRect(left+1,top+1,TILE-2,TILE-2);
-
-    for(const [ex,ey,ew,eh,hx,hy,hw,hh] of [
-      ...(north?[[left,top,52,4,left,top-3,52,3]]:[]),...(south?[[left,top+48,52,4,left,top+52,52,3]]:[]),
-      ...(west?[[left,top,4,52,left-3,top,3,52]]:[]),...(east?[[left+48,top,4,52,left+52,top,3,52]]:[])
-    ]){
-      pen.fillStyle="#af8a65a1";pen.fillRect(ex,ey,ew,eh);
-      pen.fillStyle="#100b1499";pen.fillRect(hx,hy,hw,hh);
-    }
-    if((x*7+y*17)%9===0){
-      const cx=left+TILE/2,cy=top+TILE/2;
-      const flame=pen.createRadialGradient(cx,cy,0,cx,cy,44);flame.addColorStop(0,color+"aa");flame.addColorStop(1,"#11090f00");
-      pen.fillStyle=flame;pen.fillRect(cx-44,cy-44,88,88);
-      pen.fillStyle="#ffc996";pen.fillRect(cx-2,cy-7,4,10);
-    }
-  }
-}
-// Align broken edges of the painted galleries to the actual corridor boundary.
-function trimCauseways(pen,map){
-  const span=TILE/2,dirs=[-MAZE_COLS,1,MAZE_COLS,-1];
-  for(let i=0;i<map.cells.length;i++){
-    if(!map.cells[i])continue;
-    for(let j=0;j<4;j++){
-      const next=i+dirs[j];
-      if(map.cells[next]||map.features[next]===1||map.features[next]===2)continue;
-      const passage=map.cells[i]===1;
-      pen.save();pen.translate((i%MAZE_COLS+.5)*TILE,(Math.floor(i/MAZE_COLS)+.5)*TILE);
-      pen.rotate(j*PI/2);pen.translate(-span,-span);
-      const depth=passage?26:14;
-      const ao=pen.createLinearGradient(0,-depth,0,depth);
-      ao.addColorStop(0,"#0a071200");ao.addColorStop(.48,"#090815b0");ao.addColorStop(.54,"#160d1982");ao.addColorStop(1,"#130c1800");
-      pen.fillStyle=ao;pen.fillRect(0,-depth,TILE,depth*2);
-      if(passage){
-        pen.fillStyle="#1a141d";pen.fillRect(0,-17,TILE,18);
-        pen.fillStyle="#4e4142";pen.fillRect(0,-14,TILE,4);
-        pen.fillStyle="#b78c64";pen.fillRect(0,-15,TILE,1.5);pen.fillRect(0,-3,TILE,1);
-        for(let k=4;k<TILE;k+=13)pen.fillRect(k,-10,1.5,7);
-        pen.fillStyle="#23191d";pen.fillRect(21,-19,11,20);
-        pen.fillStyle="#896750";pen.fillRect(22,-18,8,13);pen.fillRect(21,-3,10,2);
-      }else{
-        pen.fillStyle="#bb946959";pen.fillRect(0,-2,TILE,1.35);
-      }
-      pen.restore();
-    }
-  }
-}
 function* paintEntrances(pen,map,color){
   for(const entrance of map.entrances){
     pen.save();pen.translate(entrance.x,entrance.y);pen.rotate(entrance.a);pen.scale(entrance.sign,1);
-    const light=pen.createRadialGradient(0,0,18,0,0,145);
-    light.addColorStop(0,color+"34");light.addColorStop(.65,color+"15");light.addColorStop(1,color+"00");
-    pen.fillStyle=light;pen.fillRect(-145,-145,290,290);
-    const groove=pen.createLinearGradient(-94,0,112,0);
-    groove.addColorStop(0,"#9e7b6b00");groove.addColorStop(.45,"#9272668d");
-    groove.addColorStop(.67,"#775a5b83");groove.addColorStop(1,"#775a5b00");
-    pen.strokeStyle=groove;pen.lineWidth=1.8;pen.beginPath();
-    for(const edge of [-69,69]){pen.moveTo(-94,edge*1.34);pen.lineTo(-5,edge);pen.lineTo(105,edge*.79)}
-    pen.stroke();
-    const shade=pen.createLinearGradient(-32,0,40,0);
-    shade.addColorStop(0,"#15101a00");shade.addColorStop(.5,"#130d1898");shade.addColorStop(1,"#130d1800");
-    pen.fillStyle=shade;pen.fillRect(-32,-124,72,248);
-    for(const step of [-13,2,16]){
-      pen.fillStyle="#4d3c42b8";pen.fillRect(step,-123,8,246);
-      pen.fillStyle="#c59d826a";pen.fillRect(step,-123,1,246);
-      pen.fillStyle="#1d142092";pen.fillRect(step+7,-123,2,246);
+    const light=pen.createRadialGradient(0,0,18,0,0,151);
+    light.addColorStop(0,color+"23");light.addColorStop(.6,color+"12");light.addColorStop(1,color+"00");
+    pen.fillStyle=light;pen.fillRect(-151,-151,302,302);
+    // A shallow brass sill leaves the original ground visible across the entire doorway.
+    for(const d of [-6,6]){
+      pen.fillStyle="#160f1c80";pen.fillRect(d-2,-130,4,260);
+      pen.fillStyle="#c3a27a87";pen.fillRect(d-1,-130,1.5,260);
     }
+    for(const side of [-1,1]){
+      for(let j=0;j<5;j++){
+        pen.fillStyle="#e2bb8598";pen.fillRect(-4,side*(96+j*6),8,1.5);
+      }
+    }
+
     for(const post of [-139,139]){
       pen.save();pen.translate(4,post);pen.scale(entrance.sign,1);pen.rotate(-entrance.a);pen.scale(.82,.74);
       paintBrazier(pen,0,0,color,true);
@@ -3641,17 +3581,18 @@ function* paintMaze(map,level,img,density){
   const width=WORLD_W*density,height=WORLD_H*density;
   if(scenery.width!==width)scenery.width=width;
   if(scenery.height!==height)scenery.height=height;
-  const pen=scenery.getContext("2d",{alpha:true}), color=spiritColors[level];
+  const pen=scenery.getContext("2d",{alpha:false}), color=spiritColors[level];
   if(!pen||pen.isContextLost?.())return false;
   pen.setTransform(density,0,0,density,0,0);
-  paintDepth(pen,map);
-  const rows=touchUI?3:MAZE_ROWS;
-  for(let y=0;y<MAZE_ROWS;y+=rows){paintPaving(pen,map,level,img,y,Math.min(y+rows,MAZE_ROWS));yield}
-  for(let y=1;y<MAZE_ROWS-1;y+=rows){paintMasonry(pen,map,level,color,img,y,Math.min(y+rows,MAZE_ROWS-1));yield}
-  yield* blendRoomArt(pen,map,level,img,density);
-
+  paintLandscape(pen,map,level,img);
+  yield;
+  const banks=landscapeBanks(map);
+  for(let i=0;i<banks.length;i++){
+    paintBank(pen,level,banks[i]);
+    if(touchUI&&i%7===6)yield;
+  }
   for(const node of map.nodes){paintRoomFeatures(pen,map,level,color,[node]);yield}
-  trimCauseways(pen,map);yield;
+
   yield* paintEntrances(pen,map,color);
   return !pen.isContextLost?.();
 }
@@ -3690,8 +3631,9 @@ function drawBasicTerrain(img){
   ctx.fillStyle="#100d13";ctx.fillRect(camera.x-12,camera.y-12,W+24,H+24);
   const left=Math.max(0,Math.floor((camera.x-12)/TILE)), right=Math.min(MAZE_COLS,Math.ceil((camera.x+W+12)/TILE));
   const top=Math.max(0,Math.floor((camera.y-12)/TILE)), bottom=Math.min(MAZE_ROWS,Math.ceil((camera.y+H+12)/TILE));
-  try{paintPaving(ctx,floor,stage,img,top,bottom,left,right)}
-  catch{paintPaving(ctx,floor,stage,null,top,bottom,left,right)}
+  try{paintLandscape(ctx,floor,stage,img)}
+  catch{paintLandscape(ctx,floor,stage,null)}
+
   for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
     const i=tileIndex(x,y), cells=floor.cells, feature=floor.features[i];
     if(cells[i])continue;
@@ -3709,7 +3651,6 @@ function drawArena(){
   const density=touchUI?MOBILE_TERRAIN_SCALE:1;
   prepareScenery(floor,stage,img,density);
   if(!sceneryLost&&floor.sceneryScale===density){
-    drawDepth();
     try{
       ctx.drawImage(scenery,camera.x*density,camera.y*density,W*density,H*density,camera.x,camera.y,W,H);
       return;

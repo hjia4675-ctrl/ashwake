@@ -264,12 +264,9 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
     pen.save();pen.beginPath();
     for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++)if(map.owners[tileIndex(x,y)]===n.number)pen.rect(x*TILE,y*TILE,TILE,TILE);
     pen.clip();
-    const lighting=pen.createLinearGradient(left,top,left+w*.68,top+h);
-    lighting.addColorStop(0,floorMaterial[level]+"32");lighting.addColorStop(.48,tint+"05");lighting.addColorStop(1,"#09061562");
+    const lighting=pen.createRadialGradient(n.x,n.y,0,n.x,n.y,Math.min(w,h)*.48);
+    lighting.addColorStop(0,tint+"14");lighting.addColorStop(1,tint+"00");
     pen.fillStyle=lighting;pen.fillRect(left,top,w,h);
-    const halo=pen.createRadialGradient(n.x,n.y,80,n.x,n.y,w*.58);
-    halo.addColorStop(0,"#00000000");halo.addColorStop(.6,"#09081219");halo.addColorStop(1,"#080611ac");
-    pen.fillStyle=halo;pen.fillRect(left,top,w,h);
 
     switch(n.form){
       case "landing":
@@ -443,7 +440,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
     for(const d of [-2,-1,0,1,2]){
       const x=d*33-rake*h*.36;
       const beam=pen.createLinearGradient(x,0,x,h*.95);
-      beam.addColorStop(0,color+"28");beam.addColorStop(.52,color+"10");beam.addColorStop(1,color+"00");
+      beam.addColorStop(0,color+"00");beam.addColorStop(.32,color+"1a");beam.addColorStop(1,color+"00");
       pen.fillStyle=beam;pen.fillRect(x,0,d%2?10:26,h);
     }
     pen.restore();
@@ -469,18 +466,8 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
         if((x+y)%2)ellipse(px+25,py+27,15,4,color+"24");
       }else{
         if(type===3){
-          // A continuous stone plinth follows the cutout, including notches beside doors.
-          pen.fillStyle="#0f0c1699";pen.fillRect(px,py,TILE,TILE);
-          for(let j=0;j<4;j++){
-            const adjacent=k+[-MAZE_COLS,1,MAZE_COLS,-1][j];
-            if(!map.cells[adjacent])continue;
-            pen.save();pen.translate(px+26,py+26);pen.rotate(j*Math.PI/2);
-            pen.fillStyle="#17151d";pen.fillRect(-26,-26,52,17);
-            pen.fillStyle="#554542";pen.fillRect(-26,-25,52,5);
-            pen.fillStyle="#c19060aa";pen.fillRect(-26,-25,52,1.4);pen.fillRect(-26,-14,52,1);
-            for(let i=-23;i<26;i+=13)pen.fillRect(i,-20,2,6);
-            pen.restore();
-          }
+          // Return the corners to the underlying landscape; the outer wall already follows this cut.
+
           const inward=Math.sign(n.tx-x),up=Math.sign(n.ty-y);
           if(!map.cells[k+inward]||!map.cells[k+up*MAZE_COLS])continue;
           paintBrazier(pen,px+26,py+22,color,true);
