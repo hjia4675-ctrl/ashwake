@@ -352,20 +352,90 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
         }
         break;
     }
-    for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++){
-      if(map.owners[tileIndex(x,y)]!==n.number)continue;
-      const k=(x*53+y*97+level*11+x*y*23)>>>0;
-      if((Math.abs(x-n.tx)>3||Math.abs(y-n.ty)>3)&&k%13<3){
-        for(let i=0;i<5;i++){
-          const px=x*TILE+5+(k*11+i*i*7)%41,py=y*TILE+7+(k*7+i*13)%38;
-          const s=1+(k+i*7)%4;
-          pen.beginPath();pen.ellipse(px,py,s*1.75,s,k%7,0,Math.PI*2);
-          pen.fillStyle="#100d1575";pen.fill();
-          pen.fillStyle=tint+"45";pen.fillRect(px-1,py-s*.65,s,1);
+    // Local grain stays fixed across repaints without advancing the encounter RNG.
+    let grain=(n.tx*7127+n.ty*131+level*191+n.form.length)>>>0;
+    const noise=()=>((grain=(Math.imul(grain,1664525)+1013904223)>>>0)/4294967296);
+    pen.save();
+    if(level===1){
+      // Blue glass reflected in broken ribbons on the flooded stone.
+      for(let i=0;i<7;i++){
+        const x=left+w*(i+.5)/7,y=top+(i%2?.63:.06)*h+noise()*31;
+        const light=pen.createLinearGradient(x,y,x,y+148);
+        light.addColorStop(0,"#80e8ff50");light.addColorStop(.42,"#59c4fa25");light.addColorStop(1,"#57cfff00");
+        pen.fillStyle=light;
+        for(let j=0;j<45;j++){
+          const d=noise(),u=x+Math.sin(d*31)*4+(noise()-.5)*(15+50*d);
+          pen.fillRect(u-10,y+d*148,2+noise()*24,.8+noise()*1.7);
+        }
+        pen.beginPath();
+        for(let j=0;j<3;j++){
+          const r=8+j*8;
+          pen.moveTo(x+r,y+70);
+          pen.ellipse(x,y+70,r,r*.26,0,0,2+noise()*3);
+        }
+        pen.lineWidth=1;pen.strokeStyle="#b5ebff39";pen.stroke();
+      }
+    }else if(level===5){
+      pen.translate(n.x,n.y);pen.rotate(.31*n.flip);
+      for(let j=0;j<3;j++){
+        const a=noise()*6.28,r=w*(.32+.07*j),s=h*(.2+.05*j);
+        pen.beginPath();pen.ellipse(0,0,r,s,0,a,a+2.84);
+        pen.strokeStyle="#e3b3ff52";pen.lineWidth=.9;pen.stroke();
+        for(let i=0;i<19;i++){
+          const t=a+noise()*2.8,x=Math.cos(t)*r,y=Math.sin(t)*s;
+          ellipse(x,y,1.3,1.3,"#eddbff83");
+          if(i%6===0){
+            ellipse(x,y,4,4,null,"#cf92ff81");
+            pen.fillStyle="#ffe3fc8b";pen.fillRect(x-.6,y-7,1.2,14);
+          }
         }
       }
-
+    }else{
+      for(let i=0;i<10;i++){
+        const a=i%4*Math.PI/2,u=noise()-.5;
+        pen.save();pen.translate(n.x+w*(Math.cos(a)*.51-Math.sin(a)*u),n.y+h*(Math.sin(a)*.51+Math.cos(a)*u));
+        pen.rotate(a+Math.PI+(noise()-.5)*.85);
+        if(level===2){
+          const length=75+noise()*98,q=noise()*5;
+          pen.beginPath();pen.moveTo(0,0);
+          for(let x=0;x<length;x+=5)pen.lineTo(x,Math.sin(q+x*.064)*18);
+          pen.lineWidth=4;pen.strokeStyle="#101911ad";pen.stroke();
+          pen.lineWidth=1.1;pen.strokeStyle="#8b966079";pen.stroke();
+          for(let x=2;x<length;x+=8){
+            const dir=x%16>8?1:-1,s=4+noise()*7;
+            pen.save();pen.translate(x,Math.sin(q+x*.064)*18);
+            pen.rotate(dir*(.7+noise()));
+            pen.beginPath();pen.moveTo(0,0);pen.quadraticCurveTo(s,-s*.9,s*2,0);
+            pen.quadraticCurveTo(s,s*.68,0,0);pen.fillStyle=noise()>.6?"#598346bf":"#26412cda";pen.fill();
+            pen.strokeStyle="#111e1796";pen.stroke();
+            pen.fillStyle="#b6ca797c";pen.fillRect(1,-1,s*1.5,.85);
+            pen.restore();
+          }
+        }else{
+          // Weathered slate, furnace seams, frost fractures and gilded faults.
+          const hot=level===3,ice=level===4,gold=level===6;
+          const ink=hot?"#ff8925c5":ice?"#def6ffac":gold?"#ffbe708e":"#b8aaa345";
+          let x=0,y=0;
+          pen.beginPath();pen.moveTo(0,0);
+          for(let j=0;j<9;j++){
+            x+=3+noise()*15;y+=(noise()-.5)*27;pen.lineTo(x,y);
+            if(j%3===1){
+              const dy=(noise()-.5)*49;
+              pen.lineTo(x+3,y+dy);pen.lineTo(x+noise()*23,y+dy*1.3);
+              pen.moveTo(x,y);
+            }
+          }
+          pen.lineJoin="round";
+          if(hot||ice){
+            pen.lineWidth=11;pen.strokeStyle=hot?"#ff502112":"#a0daff12";pen.stroke();
+          }
+          pen.lineWidth=hot?4:2.4;pen.strokeStyle=hot?"#6f1d12a8":ice?"#5886b577":"#0d0d15a5";pen.stroke();
+          pen.lineWidth=hot?1.65:1;pen.strokeStyle=ink;pen.stroke();
+        }
+        pen.restore();
+      }
     }
+    pen.restore();
     // Soft bands of light are baked once. Obstacle shadows point away from the clerestory.
     pen.save();pen.globalCompositeOperation="lighter";
     const rake=(n.flip>0?-.36:.36);
