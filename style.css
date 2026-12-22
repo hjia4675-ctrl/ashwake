@@ -98,7 +98,7 @@
 .touch-ui .room #chamberText{font-size:10px;margin-top:3px;letter-spacing:0}
 .touch-ui .game-actions:has(#mapButton){position:relative;gap:4px;min-width:0;flex:none}
 .touch-ui .game-actions #killText,.touch-ui .combat-tip,.touch-ui .relic-row{display:none}
-.touch-ui .game-actions button{width:40px;min-height:40px;padding:0;border-radius:10px;background:#1e151feb}
+.touch-ui .game-actions button{width:40px;min-height:40px;padding:0;border-radius:10px;background:linear-gradient(160deg,#38303aea,#14131bf5 75%)}
 .touch-ui .game-actions button:active{border-color:#e8ab86;background:#47303a}
 .touch-ui .game-actions #weaponSwap{
   position:absolute;top:calc(100% + 6px);right:50%;transform:translateX(50%);width:52px;height:52px;
@@ -118,15 +118,15 @@
   position:absolute;right:var(--edge);bottom:var(--rise);width:var(--size);height:var(--size);min-width:0;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   border:1px solid #9e786c;border-radius:50%;color:#ffe6d3;padding:3px;
-  background:radial-gradient(circle at 50% 30%,#472f39ee,#1c1524f2 72%);
-  box-shadow:0 3px 10px #0d0713a8,inset 0 0 0 3px #18111a55;
-  transition:transform .11s,box-shadow .12s; -webkit-tap-highlight-color:transparent
+  background:radial-gradient(ellipse at 50% -10%,var(--gem,#72465d),transparent 71%),#100f1bea;
+  box-shadow:0 3px 9px #080612ad,inset 0 1px #ffe7ce66,inset 0 -2px #06060cb3;
+  transition:transform .09s; -webkit-tap-highlight-color:transparent
 }
-.touch-ui .game .abilities button[data-act=attack]{--tint:#ffbf87;--size:calc(var(--key) + 23px);border-color:#db9c77;background:radial-gradient(circle at 45% 27%,#773f36ed,#341c2cf5 73%)}
-.touch-ui .game .abilities button[data-act=dash]{--tint:#8ee1d2;--edge:calc(var(--key) + 31px);--size:calc(var(--key) + 5px)}
-.touch-ui .game .abilities button[data-act=skill]{--tint:#ff9b71;--edge:var(--ember-edge);--rise:calc(var(--key) + 13px);--size:calc(var(--key) + 5px)}
-.touch-ui .game .abilities button[data-act=ult]{--tint:#e9b4ff;--edge:6px;--rise:calc(var(--key) + 34px)}
-.touch-ui .game .abilities button[data-act=weapon]{--tint:#aed9ff;--edge:var(--weapon-edge);--rise:calc(var(--key) + 9px)}
+.touch-ui .game .abilities button[data-act=attack]{--tint:#ffcb87;--gem:#b66135;--size:calc(var(--key) + 23px);border-color:#f1b577;background-color:#33151df0}
+.touch-ui .game .abilities button[data-act=dash]{--tint:var(--key-tone);--gem:#306867;--edge:calc(var(--key) + 31px);--size:calc(var(--key) + 5px)}
+.touch-ui .game .abilities button[data-act=skill]{--tint:var(--key-tone);--gem:#92432f;--edge:var(--ember-edge);--rise:calc(var(--key) + 13px);--size:calc(var(--key) + 5px)}
+.touch-ui .game .abilities button[data-act=ult]{--tint:var(--key-tone);--gem:#603b7c;--edge:6px;--rise:calc(var(--key) + 34px)}
+.touch-ui .game .abilities button[data-act=weapon]{--tint:var(--key-tone);--gem:#375988;--edge:var(--weapon-edge);--rise:calc(var(--key) + 9px)}
 .touch-ui.touch-short:not(.touch-left) .game .abilities button[data-act=ult]{--edge:calc(2 * var(--key) + 43px);--rise:2px}
 .touch-ui .game .abilities button:disabled{visibility:hidden}
 .touch-ui .game .abilities button.is-pressed,.touch-ui .game .abilities button:active{transform:scale(.93);box-shadow:0 0 14px var(--tint),inset 0 0 12px #e2b29e5e}
@@ -153,8 +153,10 @@
 .touch-ui #stick{display:grid;place-items:center;pointer-events:none;left:var(--stick-x,var(--stick-rest));top:var(--stick-y,calc(100% - max(52px,var(--stick-rest))));bottom:auto;
   transform:translate(-50%,-50%);width:var(--stick-size);height:var(--stick-size);border-radius:50%;border:1px solid #e8bfab8a;
   background:radial-gradient(circle,#39263499 31%,#241924a6 34%,#100c1759 72%);box-shadow:inset 0 0 0 5px #8c67533b,0 3px 18px #08060ca6}
-.touch-ui #stick::before{content:"";inset:11px;position:absolute;border:1px dashed #f2d0b34a;border-radius:50%}
-.touch-ui #stick i{position:relative;inset:auto;width:44%;height:44%;border:1px solid #f6d3b7b4;background:radial-gradient(circle at 42% 33%,#ac806eae,#322034e6);box-shadow:0 2px 8px #110b17bc}
+.touch-ui #stick::before{content:"";inset:11px;position:absolute;border:1px solid #f2d0b34a;border-radius:50%;
+  background:repeating-conic-gradient(from -5deg,#ffe9beac 0 10deg,transparent 10deg 90deg);
+  -webkit-mask:radial-gradient(closest-side,transparent 90%,black 92%);mask:radial-gradient(closest-side,transparent 90%,black 92%)}
+.touch-ui #stick i{position:relative;inset:auto;width:44%;height:44%;border:1px solid #f6d3b7b4;background:radial-gradient(circle at 42% 25%,#e9bd8baf,#815544dc 37%,#251e2be6 74%);box-shadow:inset 0 2px #ffdaa84d,inset 0 0 0 4px #16101966,0 2px 8px #110b17bc}
 .touch-ui #stick.is-pressed{border-color:#ffd7b7;box-shadow:inset 0 0 0 5px #a58c5561,0 0 20px #f2b38949}
 .touch-ui #interact{
   z-index:5;bottom:var(--hud-bottom);width:var(--interact-width);max-width:none;
@@ -258,3 +260,96 @@
 .hero{background-image:image-set(url('cover-yellow.webp') type('image/webp'),url('cover-yellow.jpg') type('image/jpeg'))}
 .touch-ui .hero{background-image:image-set(url('cover-yellow-mobile.webp') type('image/webp'),url('cover-yellow.jpg') type('image/jpeg'))}
 #app:not(.boot-ready) .hero{background-image:none}
+
+/* Eclipse and gilt. Keep the cover's light source and the interface on the same axis. */
+.mast,.home-footer{background:linear-gradient(110deg,#1b181c,#100f15 47%,#171317);border-color:#b4905e45}
+.brand,.hero h1,.panel-title{color:#fff0d4}
+.sigil{border-color:#c6985b99;color:transparent;background:radial-gradient(circle,#120f16 39%,#fff1bb 42%,#e27a39 46%,#a2431f66 53%,transparent 70%);box-shadow:0 0 16px #ff702127,inset 0 0 9px #f397543b}
+.sigil:before{content:"";position:absolute;inset:35%;background:#ffe8b2;clip-path:polygon(0 0,50% 31%,100% 0,69% 50%,100% 100%,50% 69%,0 100%,31% 50%)}
+.hero-shade{background:radial-gradient(ellipse at 77% 15%,#ee711814,transparent 50%),linear-gradient(90deg,#080910ce,#11121c66 39%,transparent 69%),linear-gradient(0deg,#09080dcc,transparent 36%,transparent 90%,#0d0c1338)}
+.frame{--fillet:linear-gradient(90deg,transparent,#ffcc81b0,transparent);border-color:#ffdaa229;background:var(--fillet) 50% 0/30% 1px no-repeat,var(--fillet) 50% 100%/30% 1px no-repeat}
+.frame::before,.frame::after{content:"";position:absolute;width:42px;height:42px;pointer-events:none;
+  background:linear-gradient(90deg,#fee5b6,transparent) 0 0/100% 1px no-repeat,linear-gradient(#fee5b6,transparent) 0 0/1px 100% no-repeat,linear-gradient(135deg,transparent 23%,#e8b776 24% 25%,transparent 26%),radial-gradient(circle at 6px 6px,#ffdd9c 1px,transparent 2px)}
+.frame::before{top:-1px;left:-1px}.frame::after{bottom:-1px;right:-1px;transform:rotate(180deg)}
+.touch-ui .frame{inset:7px 11px}
+.hero-copy{ text-shadow:0 2px 6px #080711 }
+.hero p{color:#f1dfcc}.wordmark,.eyebrow,.footer-item>span{color:#f7ca92}
+.wordmark::after{content:"";display:inline-block;vertical-align:middle;margin-left:.65em;width:clamp(42px,8vw,115px);height:7px;background:linear-gradient(90deg,#ebb46b,transparent) 0 center/100% 1px no-repeat,#ebbc7c;clip-path:polygon(0 50%,4% 0,8% 42%,100% 42%,100% 58%,8% 58%,4% 100%)}
+@media (forced-colors:none){
+ @supports ((-webkit-background-clip:text) or (background-clip:text)){
+  .hero h1,.hero h1 span,.panel-title{
+    background:linear-gradient(178deg,#fff7e4 15%,#f9e6c3 51%,#e1bf88 70%,#fff3cb 94%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 1px #fadda330,0 5px 17px #0806096e
+  }
+  .hero h1 span{background-image:linear-gradient(177deg,#fff8d8 7%,#ffcc81 43%,#df7c3e 72%,#ffe4a7)}
+ }
+}
+.primary,.outline,.quiet{box-shadow:inset 0 1px #fff7db1f,inset 0 -1px #0007,0 3px 7px #08070b4a}
+.outline,.quiet{background:linear-gradient(172deg,#383038da,#14121bf0 63%);color:#f0ddc7;border-color:#9b795695}
+.primary{background:linear-gradient(118deg,transparent 25%,#fff5c95e 38%,transparent 56%),linear-gradient(#ffd995,#edac65 56%,#d2894e);border-color:#ffd999;color:#281714;text-shadow:0 1px #fff8c870;box-shadow:inset 0 0 0 2px #6232092e,inset 0 1px #fff8e1,0 4px 23px #cb640636}
+.primary:hover{background:linear-gradient(#fff0c1,#ffbc70)}
+.primary:active,.outline:active,.quiet:active{box-shadow:inset 0 2px 8px #0b060a70}
+
+/* Boss gauge divisions follow the existing 20% milestones. */
+.game-top{background:linear-gradient(#06060af2,#09081080 52%,transparent)}
+.vitals,.room,.boss-hud,.game-actions{text-shadow:0 1px 3px #05040a,0 0 7px #05040a}
+#hpText,.control-state{font-variant-numeric:tabular-nums}
+.bar{position:relative;border-color:#bb956b88;background:#120e16;box-shadow:0 1px 3px #000a}
+.bar i{background:linear-gradient(#fff6b945,transparent 46%,#48103333),linear-gradient(90deg,#ab2638,#ee493a 62%,#ff9763);box-shadow:inset -2px 0 #ffe6ae99}
+.bar.ash i{background:linear-gradient(90deg,#796ed6,#d69dee 67%,#ffdf91)}
+.boss-hud .bar i{background:linear-gradient(#fff1c655,transparent 46%,#5c140836),linear-gradient(90deg,#9d1934,#e65035 72%,#ffb75d)}
+.boss-hud .bar::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(100% - 1px),#30151bbf 0) left/20% 100%}
+.boss-hud::before,.boss-hud::after{content:"";position:absolute;pointer-events:none;width:7px;height:7px;bottom:0;left:-5px;transform:rotate(45deg);background:#802736;box-shadow:inset 0 0 0 1px #efbd85,0 0 5px #de492f}
+.boss-hud::after{left:auto;right:-5px}
+.room #traverse{background:linear-gradient(90deg,transparent,#dbb28561,transparent) center/100px 1px no-repeat}
+.room i.done{background:#dfaa71}.room i.here{background:#fff4c5;box-shadow:0 0 0 1px #7e4f31,0 0 8px #ff932e}
+.banner,.touch-ui .banner{top:73%;width:min(78%,550px);font-size:clamp(20px,2vw,31px);pointer-events:none;background:radial-gradient(ellipse closest-side,#080610af,transparent);color:#ffebbd}
+.banner small{margin-top:5px;letter-spacing:.1em}
+.touch-ui .banner{width:42%;font-size:clamp(15px,2.35vw,24px);top:76%}
+.touch-ui .banner small{font-size:clamp(10px,1.45vw,13px)}
+.touch-ui .hero-caption{display:none}
+.banner::after{content:"";position:absolute;bottom:-9px;left:24%;width:52%;height:1px;background:linear-gradient(90deg,transparent,#ffd597b8,transparent)}
+#interact{background:linear-gradient(#412c29ed,#18111bee);border-color:#e2b474;box-shadow:0 3px 12px #030208bf,inset 0 1px #fff2ca36}
+#interact:active{background:#54362d}
+.abilities button[data-act=dash]{--key-tone:#8ee1d2}
+.abilities button[data-act=skill]{--key-tone:#ff9b71}
+.abilities button[data-act=ult]{--key-tone:#e9b4ff}
+.abilities button[data-act=weapon]{--key-tone:#aed9ff}
+#app:not(.touch-ui) .abilities button{background:linear-gradient(162deg,#302631ef,#0e0d16f7 73%);box-shadow:inset 0 1px #fff6d612}
+#app:not(.touch-ui) .abilities kbd{color:var(--key-tone,#ffca89)}
+#app:not(.touch-ui) .abilities i{background:linear-gradient(180deg,#ffffff24,#ffffff06);box-shadow:inset 0 2px var(--key-tone,#ffa568)}
+#app:not(.touch-ui) .abilities .link,#app:not(.touch-ui) .abilities button.ready[data-act=ult]{box-shadow:inset 0 0 14px #ffa74e33,0 0 13px #f69b5061}
+
+/* Relics and choices use the same color as their school or weapon. */
+.curtain{background:#07080ec4}
+.panel{background:radial-gradient(ellipse at 0 0,#8a54262e,transparent 60%),linear-gradient(116deg,#201b20,#11131d 78%);border-color:#ad8d5b;box-shadow:0 16px 55px #000a,inset 0 1px #ffecc943}
+.panel::before{border-color:#dcc48e24;background:linear-gradient(90deg,transparent,#e8b067,transparent) 50% 0/40% 1px no-repeat,linear-gradient(90deg,transparent,#e8b067,transparent) 50% 100%/40% 1px no-repeat}
+.panel p,.guide-grid,.result-grid{color:#e2d6c9}
+.guide-grid div,.result-grid div{border-color:#d4b48532}
+.card,.inventory-relic{--foil:var(--metal,var(--accent,#efb374));background:linear-gradient(145deg,#31262a,#181723);border-color:#ab88595c;box-shadow:inset 0 1px #ffefd512,0 2px 6px #04040957}
+.card,.armory .armament{background:linear-gradient(151deg,color-mix(in srgb,var(--foil) 14%,#181621),#151521 76%)}
+.card b,.inventory-relic h3{color:#fff0d5}
+.card small,.inventory-relic p{color:#e4d6cd}
+.card .icon,.inventory-icon{text-shadow:0 1px 4px #0008}
+.card:not(:disabled):is(:hover,:focus-visible){border-color:var(--foil);box-shadow:inset 0 0 18px #ffcf7a12}
+.card:not(:disabled):active{box-shadow:inset 0 0 16px #ffcd8b36}
+.floor-map{background:radial-gradient(ellipse at center,#31242a66,transparent),repeating-linear-gradient(90deg,#c3b98d09 0 1px,transparent 1px 26px),repeating-linear-gradient(#c3b98d09 0 1px,transparent 1px 26px),#0f1018}
+.map-node{background:#17131bec}.map-node.current{outline-color:#e0b97f;box-shadow:0 0 12px #ffb24445}
+
+/* Faceted silhouettes stay legible at the smallest touch size. */
+.touch-ui .abilities button::before{content:"";position:absolute;inset:5px;border-radius:50%;pointer-events:none;background:linear-gradient(156deg,#fffce924,transparent 45%,#08081137 68%,#ffeecc1c)}
+.touch-ui .abilities button:is(:active,.is-pressed)::before{background:linear-gradient(160deg,#fff4dd75,transparent)}
+.touch-ui .abilities button.link::before{box-shadow:inset 0 0 0 1px #fff5c0,inset 0 0 15px #ff9226ad}
+.touch-ui .abilities .control-name{text-shadow:0 1px 3px #05030a}
+.touch-ui .abilities .bell-icon{background:linear-gradient(125deg,#fce2ff85,transparent 66%);box-shadow:0 2px var(--tint)}
+@supports (clip-path:polygon(0 0,100% 0,0 100%)){
+  .touch-ui .abilities .control-icon:not(.bell-icon){
+    color:transparent;width:1em;height:1em;overflow:hidden;pointer-events:none;
+    background:linear-gradient(125deg,#fff8dd 35%,var(--tint) 55%,#fff2c8);
+    clip-path:var(--glyph)
+  }
+  .touch-ui [data-act=attack]{--glyph:polygon(98% 2%,89% 27%,44% 68%,59% 89%,36% 80%,29% 76%,14% 94%,4% 96%,6% 86%,24% 71%,20% 64%,11% 41%,32% 56%,73% 11%,98% 2%,37% 63%,41% 61%)}
+  .touch-ui [data-act=dash]{--glyph:polygon(0 20%,44% 28%,24% 6%,77% 22%,99% 51%,20% 96%,42% 66%,0 74%,55% 48%,15% 42%,32% 36%)}
+  .touch-ui [data-act=skill]{--glyph:polygon(44% 0,78% 47%,86% 31%,95% 65%,89% 85%,71% 97%,54% 100%,66% 86%,63% 68%,47% 48%,46% 71%,34% 82%,43% 100%,21% 94%,7% 76%,7% 56%,29% 22%,29% 46%,47% 26%)}
+  .touch-ui [data-act=weapon]{--glyph:polygon(50% 0,65% 32%,87% 13%,69% 39%,100% 50%,69% 61%,87% 87%,65% 68%,50% 100%,35% 68%,13% 87%,31% 61%,0 50%,31% 39%,13% 13%,35% 32%,50% 0,50% 26%,38% 50%,50% 74%,62% 50%,50% 26%)}
+}

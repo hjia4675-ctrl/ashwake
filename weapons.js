@@ -342,24 +342,44 @@ const weaponCanvases=new Map();
 function weaponModel(id){
   if(weaponCanvases.has(id))return weaponCanvases.get(id);
   const w=weaponBook[id], shape=weaponModels[id], canvas=document.createElement("canvas");
-  canvas.width=210;canvas.height=108;const pen=canvas.getContext("2d");
-  pen.translate(37,54);
+  canvas.width=272;canvas.height=176;const pen=canvas.getContext("2d");
+  if(!pen||pen.isContextLost?.())return null;
+  pen.scale(2,2);pen.translate(37,44);pen.lineJoin="round";
   const metal=pen.createLinearGradient(0,-27,0,24);
-  metal.addColorStop(0,"#fff2c4");metal.addColorStop(.34,w.color);metal.addColorStop(.53,"#4f384b");metal.addColorStop(.74,w.color);metal.addColorStop(1,"#31202a");
+  metal.addColorStop(0,"#fff2c4");metal.addColorStop(.28,w.color);metal.addColorStop(.46,"#fff9ed");
+  metal.addColorStop(.51,w.color);metal.addColorStop(.52,"#49394b");metal.addColorStop(.82,w.color);metal.addColorStop(1,"#31202a");
   const poly=(points,fill,stroke="#1d1420",width=1.6)=>{
     pen.beginPath();points.forEach(([x,y],i)=>i?pen.lineTo(x,y):pen.moveTo(x,y));pen.closePath();
     pen.fillStyle=fill;pen.fill();pen.strokeStyle=stroke;pen.lineWidth=width;pen.stroke();
   };
-  const mark=(x,y,r)=>poly([[x-r,y],[x,y-r],[x+r,y],[x,y+r]],w.color,"#251827",1.2);
+  const mark=(x,y,r)=>{
+    poly([[x-r,y],[x,y-r],[x+r,y],[x,y+r]],w.color,"#251827",1.5);
+    poly([[x-r*.8,y],[x,y-r*.8],[x+r*.6,y]],"#fffde4","transparent");
+    poly([[x-r*.8,y],[x,y+r*.8],[x+r*.6,y]],"#39245288","transparent");
+  };
   if(shape.bow){
     pen.beginPath();pen.moveTo(-5,-37);pen.bezierCurveTo(24,-31,32,-15,26,0);pen.bezierCurveTo(32,15,24,31,-5,37);
     pen.lineWidth=8;pen.strokeStyle="#2a1a20";pen.stroke();pen.lineWidth=5;pen.strokeStyle=metal;pen.stroke();
     pen.beginPath();pen.moveTo(-6,-36);pen.lineTo(-11,0);pen.lineTo(-6,36);pen.strokeStyle="#f5dfb6";pen.lineWidth=1.4;pen.stroke();
-    poly([[13,-3],[37,-3],[43,0],[37,3],[13,3]],metal);mark(25,0,4);
+    for(const side of [-1,1])poly([[9,side*31],[26,side*28],[23,side*15]],metal);
+    poly([[-9,-2],[37,-2],[43,0],[37,2],[-9,2]],metal);mark(25,0,5);
   }else{
     poly([[-25,-4],[shape.shaft??11,-4],[shape.shaft??11,4],[-25,4]],shape.shaft?metal:"#5b352e");
     for(let x=-22;x<4;x+=5)poly([[x,-4],[x+2,-4],[x+6,4],[x+4,4]],"#d7a27c","#3d2831",.6);
     poly(shape.blade,metal,w.color+"ad",1.4);
+    // Bake the bevel and reflected edge once, including the smaller pickup model.
+    pen.save();pen.clip();
+    const edge=pen.createLinearGradient(-5,-10,65,19);
+    edge.addColorStop(0,"#1e0e1b66");edge.addColorStop(.36,"#fff8d900");edge.addColorStop(.39,"#fffdf47a");
+    edge.addColorStop(.52,"#fff8d900");edge.addColorStop(.83,"#30173942");edge.addColorStop(1,"#fff9dc70");
+    pen.fillStyle=edge;pen.fillRect(-16,-39,110,78);
+    pen.strokeStyle="#fff8e4ae";pen.lineWidth=3;pen.stroke();
+    pen.restore();
+    if(id==="glaive"||id==="daggers"||id==="spear"){
+      const tip=shape.blade[id==="glaive"?3:2][0], base=id==="spear"?69:10;
+      poly([[base,0],[base+5,-3],[tip-1,0],[base+5,2]],"#352233","#fff3cc80",.8);
+      mark(base+6,0,2.8);
+    }
     poly(shape.guard,id==="shield"?"#48303a":w.color,"#33202d",1.5);
     if(id==="shield"){mark(12,-6,8);poly([[3,0],[21,0],[16,13],[8,13]],metal)}
     else if(id==="hammer"){mark(49,0,10);mark(49,0,4)}
@@ -369,12 +389,14 @@ function weaponModel(id){
     else mark(6,0,4);
     if(shape.chain){for(let i=0;i<5;i++){pen.beginPath();pen.ellipse(-21-i*2,5+i*4,3.1,5.1,0,0,TAU);pen.lineWidth=1.4;pen.strokeStyle=w.color;pen.stroke()}}
   }
+  canvas.addEventListener("contextlost",()=>weaponCanvases.delete(id));
   weaponCanvases.set(id,canvas);return canvas;
 }
 function paintWeapon(id,x,y,a,size){
   const model=weaponModel(id);
+  if(!model)return;
   ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(size,size);
-  ctx.drawImage(model,-37,-54);ctx.restore();
+  ctx.drawImage(model,-37,-44,136,88);ctx.restore();
 }
 function equippedHero(p,y,face,tilt){
   const id=p.weapons[p.weaponSlot], w=weaponBook[id];
@@ -389,57 +411,211 @@ function equippedHero(p,y,face,tilt){
   if(id)paintWeapon(id,x,handY,pose,p.dash>0?.6:.71);
   else{
     ctx.save();ctx.translate(x,handY);ctx.rotate(pose);
-    line(-4,0,31,0,"#4a2a26",7);line(4,0,30,0,"#ffb079",3.5);line(3,-5,3,5,"#9b6542",2.5);ctx.restore();
+    line(-7,0,7,0,"#402633",5);
+    ctx.beginPath();ctx.moveTo(4,-3.8);ctx.lineTo(26,-3);ctx.lineTo(36,0);ctx.lineTo(26,3);ctx.lineTo(4,3.8);ctx.closePath();
+    ctx.lineWidth=1.2;ctx.strokeStyle="#53231c";ctx.stroke();ctx.fillStyle="#c66438";ctx.fill();
+    line(6,-2,26,-2,"#fff0c7",1.65);line(7,0,33,0,"#ffbb67",1.1);
+    line(4,-7,4,7,"#c49459",2.4);weaponGlint(4,0,2.5,"#fff2b4");ctx.restore();
   }
   if(w&&id!=="shield"&&id!=="gauntlets"){oval(x,handY,5,4,"#372530");oval(x-1,handY-1,3,2,w.color+"b2")}
   ctx.restore();
 }
-function drawWeaponCombat(){
-  for(const bolt of weaponBolts){
-    const {x,y,a,id,cast,move}=bolt, tail=range(x,y,a+PI,id==="bow"?51:29);
-    line(tail.x,tail.y,x,y,cast.color+"a0",move.size*.58);
-    if(id==="sickle")paintWeapon(id,x,y,visualTime*24,.40);
-    else if(id==="bow"){
-      const tip=range(x,y,a,12),rear=range(x,y,a+PI,25);
-      line(rear.x,rear.y,tip.x,tip.y,"#fff2d4",2.3);
-      for(const offset of [-.63,.63]){const barb=range(tip.x,tip.y,a+PI+offset,10);line(tip.x,tip.y,barb.x,barb.y,cast.color,2)}
+// These paths use only the existing visual clock and attack traces. All coordinates
+// except the cached glow stamps are local to the projectile or strike.
+function weaponGlint(x,y,r,color){
+  ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x-r*.16,y-r*.2);ctx.lineTo(x,y-r*1.5);
+  ctx.lineTo(x+r*.16,y-r*.2);ctx.lineTo(x+r,y);ctx.lineTo(x+r*.16,y+r*.2);
+  ctx.lineTo(x,y+r*1.5);ctx.lineTo(x-r*.16,y+r*.2);ctx.closePath();
+  ctx.fillStyle=color;ctx.fill();
+}
+function drawWeaponBolt(bolt){
+  const {x,y,a,id,cast,move}=bolt,c=cast.color,s=move.size;
+  const length=id==="bow"?(cast.basic?64:90):43;
+  glow(x,y,s*2+17,c+"63");
+  ctx.save();ctx.translate(x,y);ctx.rotate(a);
+  ctx.beginPath();ctx.moveTo(-length,0);ctx.lineTo(0,-s*.76);ctx.lineTo(7,0);ctx.lineTo(0,s*.76);
+  ctx.closePath();ctx.fillStyle=c+"4d";ctx.fill();
+  line(-length*.82,0,5,0,c+"a8",1.8);
+  if(id==="sickle"){
+    ctx.rotate(visualTime*24-a);
+    ctx.beginPath();ctx.arc(0,0,s,-2.4,1.2);ctx.strokeStyle=c+"b5";ctx.lineWidth=2.8;ctx.stroke();
+    paintWeapon(id,-7,3,0,.42);
+  }else if(id==="bow"){
+    line(-29,0,11,0,"#fff9ed",2.1);
+    ctx.beginPath();ctx.moveTo(14,0);ctx.lineTo(-3,-s*.76);ctx.lineTo(1,0);ctx.lineTo(-3,s*.76);
+    ctx.closePath();ctx.fillStyle="#fff6e0";ctx.fill();
+    for(let i=0;i<2;i++){
+      const t=-14-i*7;
+      line(t,0,t-7,-s*.63,c,1.8);line(t,0,t-7,s*.63,c,1.8);
     }
-    else{glow(x,y,32,cast.color+"65");circle(x,y,move.size*.62,cast.color,2);oval(x,y,3,3,"#fff3e7")}
+    if(!cast.basic)weaponGlint(0,0,s*.82,"#fffbe4");
+  }else{
+    ctx.beginPath();ctx.moveTo(s*1.35,0);ctx.lineTo(0,s);ctx.lineTo(-s*1.35,0);ctx.lineTo(0,-s);
+    ctx.closePath();ctx.fillStyle=c+"8a";ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=c;ctx.stroke();
+    weaponGlint(0,0,s*.65,"#ffffff");
+    const sides=Math.sin(visualTime*14)*s;
+    oval(-s*1.7,sides,2.7,1.4,c);oval(-s*1.7,-sides,2.7,1.4,c);
   }
-  for(const f of weaponFields)if(!f.arc&&f.delay<.48){
-    oval(f.x,f.y,f.r,f.r,f.cast.color+"18");circle(f.x,f.y,f.r,f.cast.color+"6f",1.6);
-    circle(f.x,f.y,10+f.r*(.48-f.delay),f.cast.color+"a0",1.5);
+  ctx.restore();
+}
+function weaponCrescent(r,a,depth,c){
+  // Two smooth inner curves taper to the endpoints of a circular cutting edge.
+  const x=r*Math.cos(a),y=r*Math.sin(a),inside=r-depth;
+  const cx=2*r*Math.cos(a*.5)-(x+inside)*.5-depth*.77,cy=2*r*Math.sin(a*.5)-y*.5;
+  ctx.beginPath();ctx.arc(0,0,r,-a,a);
+  ctx.quadraticCurveTo(cx,cy,inside,0);ctx.quadraticCurveTo(cx,-cy,x,-y);
+  ctx.fillStyle=c;ctx.fill();
+}
+function drawWeaponSweep(f,t){
+  const c=f.color,a=f.arc??1,r=f.r*(.9+.09*t);
+  const shield=c===weaponBook.shield.color, sickle=c===weaponBook.sickle.color;
+  weaponCrescent(r,a,r*.19,c+"61");
+  weaponCrescent(r,a*.97,r*.074,c);
+  weaponCrescent(r,a*.87,2.7,"#fff9eb");
+  if(shield||sickle){
+    ctx.beginPath();
+    for(let i=-3;i<=3;i++){
+      const b=i*a/3.6,dx=Math.cos(b),dy=Math.sin(b),inner=r*(sickle?.76:.84);
+      ctx.moveTo(dx*r,dy*r);ctx.lineTo(dx*inner-dy*4,dy*inner+dx*4);ctx.lineTo(dx*inner+dy*4,dy*inner-dx*4);
+    }
+    ctx.fillStyle=c+"a9";ctx.fill();
+  }else{
+    ctx.rotate(-a*.22);
+    weaponCrescent(r*(.81-.08*t),a*.78,3.7,c+"ce");
+    ctx.rotate(a*.22);
+  }
+  const b=a*(t*1.6-.8);
+  weaponGlint(Math.cos(b)*r,Math.sin(b)*r,4+6*(1-t),"#fffce8");
+}
+function drawWeaponLine(f,t){
+  const r=f.r,c=f.color,w=f.width??9;
+  if(f.shape==="lightning"||c===weaponBook.gauntlets.color){
+    const k=Math.min(9,r*.11)*(1-.45*t);
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(r*.25,k*.52);ctx.lineTo(r*.35,-k);
+    ctx.lineTo(r*.56,k*.9);ctx.lineTo(r*.7,-k*.65);ctx.lineTo(r,0);
+    ctx.lineJoin="bevel";ctx.strokeStyle=c+"50";ctx.lineWidth=10;ctx.stroke();
+    ctx.strokeStyle=c;ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle="#ffffff";ctx.lineWidth=1.7;ctx.stroke();
+    weaponGlint(r,0,9-4*t,"#f0faff");
+    return;
+  }
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(r*.68,-w*.75);ctx.lineTo(r,0);ctx.lineTo(r*.68,w*.75);
+  ctx.closePath();ctx.fillStyle=c+"51";ctx.fill();
+  if(c===weaponBook.spear.color){
+    ctx.beginPath();
+    const count=r>300?9:5;
+    for(let i=1;i<=count;i++){
+      const x=r*i/(count+1),d=(i%2?1:-1)*w*(.6+.4*t);
+      ctx.moveTo(x-10,0);ctx.lineTo(x+6,d);ctx.lineTo(x+2,0);
+    }
+    ctx.fillStyle=c+"ba";ctx.fill();
+    line(0,0,r,0,c,5);line(0,0,r,0,"#faffff",2);
+  }else{
+    for(const side of [-1,1]){
+      line(0,w*side*.58,r,-w*side*.56,c,5);
+      line(0,w*side*.58,r,-w*side*.56,"#fff6ff",1.5);
+    }
+  }
+  weaponGlint(r*.95,0,10-5*t,"#ffffff");
+}
+function drawWeaponPulse(f,t){
+  const {r,color:c}=f, wave=r*(1-.42*(1-t)**2);
+  circle(0,0,r,c+"96",1.5);circle(0,0,wave,c+"4b",10);circle(0,0,wave,c,2.9);
+  if(c===weaponBook.hammer.color){
+    ctx.beginPath();
+    for(let i=0;i<7;i++){
+      const b=TAU*i/7,dx=Math.cos(b)*wave,dy=Math.sin(b)*wave;
+      ctx.moveTo(dx*.1,dy*.1);ctx.lineTo(dx*.43-dy*.09,dy*.43+dx*.09);
+      ctx.lineTo(dx*.54+dy*.05,dy*.54-dx*.05);ctx.lineTo(dx*.96,dy*.96);
+    }
+    ctx.strokeStyle=c+"63";ctx.lineWidth=6;ctx.stroke();
+    ctx.strokeStyle="#fff0c9";ctx.lineWidth=1.6;ctx.stroke();
+  }else if(c===weaponBook.glaive.color){
+    ctx.rotate(t*1.6);
+    weaponCrescent(r,1.49,r*.17,c+"bb");ctx.rotate(PI);weaponCrescent(r,1.49,r*.17,c+"bb");
+  }else{
+    const crystal=c===weaponBook.prism.color;
+    if(!crystal)circle(0,0,wave*.78,c+"bc",1.6);
+    const n=crystal?6:10;
+    for(let i=0;i<n;i++){
+      const a=TAU*i/n+t*.29;
+      weaponGlint(wave*Math.cos(a),wave*Math.sin(a),crystal?7:4,"#fffefa");
+    }
+  }
+}
+function drawWeaponCombat(){
+  for(const b of weaponBolts)if(inView(b.x,b.y,96))drawWeaponBolt(b);
+  for(const f of weaponFields)if(!f.arc&&f.delay<.48&&inView(f.x,f.y,f.r+8)){
+    const c=f.cast.color,t=1-f.delay/.48;
+    oval(f.x,f.y,f.r,f.r,c+"12");circle(f.x,f.y,f.r,c+"91",1.5);
+    ctx.save();ctx.translate(f.x,f.y);ctx.rotate(t*.9);
+    const sides=c===weaponBook.prism.color?3:c===weaponBook.hammer.color?4:8;
+    ctx.beginPath();
+    for(let i=0;i<sides;i++){
+      const a=TAU*i/sides;ctx.lineTo(f.r*.87*Math.cos(a),f.r*.87*Math.sin(a));
+    }
+    ctx.closePath();ctx.strokeStyle=c+"79";ctx.lineWidth=1.2;ctx.stroke();
+    circle(0,0,f.r*(1-t),c+"c3",1.8);weaponGlint(0,0,5+t*8,c);ctx.restore();
   }
   for(const f of weaponTraces){
-    const opacity=f.time/f.max;
-    ctx.save();ctx.globalAlpha=opacity*.86;
-    if(f.shape==="line"||f.shape==="lightning"){
-      const end=range(f.x,f.y,f.a,f.r), width=f.shape==="line"?f.width*.68:3;
-      line(f.x,f.y,end.x,end.y,f.color+"60",width+8);
-      line(f.x,f.y,end.x,end.y,f.color,width*.46+2);
-      line(f.x,f.y,end.x,end.y,"#fff5e5",1.4);
-    }else if(f.shape==="area"){
-      oval(f.x,f.y,f.r,f.r,f.color+"34");circle(f.x,f.y,f.r,f.color,2.6);
-      circle(f.x,f.y,f.r*(.65+.35*opacity),f.color+"ac",2);
-    }else{
-      ctx.beginPath();ctx.arc(f.x,f.y,f.r*.83,f.a-(f.arc??1),f.a+(f.arc??1));ctx.strokeStyle=f.color+"66";ctx.lineWidth=18;ctx.stroke();
-      ctx.strokeStyle=f.color;ctx.lineWidth=4;ctx.stroke();
-      ctx.strokeStyle="#fff5e5";ctx.lineWidth=1.3;ctx.stroke();
-    }
+    if(!inView(f.x,f.y,f.r+24))continue;
+    const opacity=f.time/f.max,t=1-opacity;
+    ctx.save();ctx.globalAlpha=opacity;
+    if(f.shape==="area")glow(f.x,f.y,f.r*(.68+.32*t),f.color+"57");
+    ctx.translate(f.x,f.y);ctx.rotate(f.a);
+    if(f.shape==="line"||f.shape==="lightning")drawWeaponLine(f,t);
+    else if(f.shape==="area")drawWeaponPulse(f,t);
+    else drawWeaponSweep(f,t);
     ctx.restore();
   }
 }
+const weaponBeams=new Map();
+function drawWeaponBeam(x,y,c){
+  let image=weaponBeams.get(c);
+  if(!image){
+    image=document.createElement("canvas");image.width=44;image.height=86;
+    const pen=image.getContext("2d");
+    if(!pen||pen.isContextLost?.())return;
+    const light=pen.createLinearGradient(0,0,0,86);
+    light.addColorStop(0,c+"00");light.addColorStop(.65,c+"5a");light.addColorStop(1,c+"a8");
+    pen.fillStyle=light;
+    for(let i=0;i<3;i++){
+      const w=[21,9,1.2][i];
+      pen.beginPath();pen.moveTo(22-w,0);pen.lineTo(22+w,0);
+      pen.lineTo(22+w*.35,86);pen.lineTo(22-w*.35,86);pen.closePath();
+      pen.globalAlpha=[.32,.47,1][i];pen.fill();
+    }
+    image.addEventListener("contextlost",()=>weaponBeams.delete(c));
+    weaponBeams.set(c,image);
+  }
+  ctx.drawImage(image,x-22,y-86);
+}
 function drawWeaponDrops(){
   for(const item of floor.loot){
-    if(item.x<camera.x-80||item.x>camera.x+W+80||item.y<camera.y-80||item.y>camera.y+H+80)continue;
-    const w=weaponBook[item.id], y=item.y+Math.sin(visualTime*3+item.x)*4;
-    glow(item.x,y,39,w.color+"53");oval(item.x,item.y+5,19,7,"#09060b99");
-    line(item.x,item.y-46,item.x,item.y+5,w.color+"66",2);
-    paintWeapon(item.id,item.x-7,y-14,-.65,.37);
+    if(!inView(item.x,item.y,94))continue;
+    const c=weaponBook[item.id].color,x=item.x,y=item.y+Math.sin(visualTime*3+x)*4;
+    oval(x,item.y+5,21,7,"#09060bbd");glow(x,y,44,c+"55");
+    ctx.beginPath();ctx.ellipse(x,item.y+3,20,6,0,0,TAU);ctx.lineWidth=1.4;ctx.strokeStyle=c+"be";ctx.stroke();
+    drawWeaponBeam(x,item.y+3,c);
+    for(let i=0;i<3;i++){
+      const t=(visualTime*.61+x*.07+i/3)%1;
+      weaponGlint(x+Math.sin(i*4+x)*13,item.y-58*t,3*Math.sin(t*PI),c);
+    }
+    paintWeapon(item.id,x-7,y-14,-.65,.43);
   }
   for(const armory of floor.armories){
-    const {x,y}=armory, options=armoryChoices(armory);
-    glow(x,y,92,"#ffd49572");oval(x,y+12,47,16,"#20101dcc");circle(x,y,44,"#ffcb84",1.6);
-    options.forEach((id,i)=>paintWeapon(id,x+(i-1)*32-5,y-26+Math.sin(visualTime*3+i)*4,-.82,.36));
+    const {x,y}=armory;
+    if(!inView(x,y,112))continue;
+    const options=armoryChoices(armory);
+    glow(x,y,92,"#ffd49572");oval(x,y+12,51,17,"#20101dcc");
+    circle(x,y,44,"#ffcb84",1.6);circle(x,y,49,"#ffcb8480",1);
+    for(let i=0;i<6;i++){
+      const a=TAU*i/6+visualTime*.3;
+      weaponGlint(x+Math.cos(a)*44,y+Math.sin(a)*44,4,"#fff1c2");
+    }
+    options.forEach((id,i)=>{
+      const px=x+(i-1)*32;
+      drawWeaponBeam(px,y+12,weaponBook[id].color);
+      paintWeapon(id,px-5,y-26+Math.sin(visualTime*3+i)*4,-.82,.4);
+    });
   }
 }
