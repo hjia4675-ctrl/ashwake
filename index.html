@@ -1380,12 +1380,13 @@ function equippedHero(p,y,face,tilt){
 }
 // These paths use only the existing visual clock and attack traces. All coordinates
 // except the cached glow stamps are local to the projectile or strike.
-function weaponGlint(x,y,r,color){
-  ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x-r*.16,y-r*.2);ctx.lineTo(x,y-r*1.5);
-  ctx.lineTo(x+r*.16,y-r*.2);ctx.lineTo(x+r,y);ctx.lineTo(x+r*.16,y+r*.2);
-  ctx.lineTo(x,y+r*1.5);ctx.lineTo(x-r*.16,y+r*.2);ctx.closePath();
-  ctx.fillStyle=color;ctx.fill();
+function weaponGlint(x,y,r,color,pen=ctx){
+  pen.beginPath();pen.moveTo(x-r,y);pen.lineTo(x-r*.16,y-r*.2);pen.lineTo(x,y-r*1.5);
+  pen.lineTo(x+r*.16,y-r*.2);pen.lineTo(x+r,y);pen.lineTo(x+r*.16,y+r*.2);
+  pen.lineTo(x,y+r*1.5);pen.lineTo(x-r*.16,y+r*.2);pen.closePath();
+  pen.fillStyle=color;pen.fill();
 }
+
 function drawWeaponBolt(bolt,actor){
   const {a,id,cast,move}=bolt,c=cast.color,s=move.size;
   // Project the launch at hand height. Bolts keep their ground-plane collision path.
@@ -3293,26 +3294,28 @@ function glowStamp(color){
   const stamp={x,y,slot};glowStamps.set(color,stamp);
   return stamp;
 }
-function glow(x,y,r,color){
+function glow(x,y,r,color,pen=ctx){
   if(color[0]==="#"&&(color.length===7||color.length===9)){
     const stamp=glowStamp(color.slice(0,7));
     if(stamp){
-      const alpha=ctx.globalAlpha;
-      ctx.globalAlpha=alpha*(color.length===9?parseInt(color.slice(7),16)/255:1);
+      const alpha=pen.globalAlpha;
+      pen.globalAlpha=alpha*(color.length===9?parseInt(color.slice(7),16)/255:1);
       try{
-        ctx.drawImage(glowSheet,stamp.x,stamp.y,GLOW_SIZE,GLOW_SIZE,x-r,y-r,r*2,r*2);
+        pen.drawImage(glowSheet,stamp.x,stamp.y,GLOW_SIZE,GLOW_SIZE,x-r,y-r,r*2,r*2);
         return;
       }catch{
         glowStamps.clear();
       }finally{
-        ctx.globalAlpha=alpha;
+        pen.globalAlpha=alpha;
       }
     }
   }
-  const g=ctx.createRadialGradient(x,y,0,x,y,r);
-  g.addColorStop(0,color);g.addColorStop(1,"transparent");ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
+  const g=pen.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,color);g.addColorStop(1,"transparent");pen.fillStyle=g;pen.fillRect(x-r,y-r,r*2,r*2);
 }
-function line(x,y,tx,ty,color,width){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(tx,ty);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+
+function line(x,y,tx,ty,color,width,pen=ctx){pen.beginPath();pen.moveTo(x,y);pen.lineTo(tx,ty);pen.strokeStyle=color;pen.lineWidth=width;pen.stroke()}
+
 function spriteImage(){
   const img=art.sprites;
   if(img?.complete&&img.naturalWidth)return img;
@@ -4323,17 +4326,22 @@ function drawMob(e){
 }
 // Visual-only cloth follows the previous rendered pose. Never write to player or the save.
 const sash={points:[],last:-1,owner:null,level:-1};
-function drawSash(p,y,face,lean,neckX){
+function drawSash(p,pose,pen=ctx){
   const t=smallMotion?0:visualTime,dt=t-sash.last;
-  const x=p.x+(neckX??Math.sin(lean)*47)+face*4;
-  y-=47*Math.cos(lean);
+  // Use the same mirrored, rotated collar joint as the pin. Keep the cloth
+  // simulation in world space so turning around never mirrors its momentum.
+  const back=pose?.back,front=pose?.front,face=pose?-pose.dir:(Math.cos(p.a)>.07?-1:1);
+  const pin=back?0:-7,lean=pose?.lean??0;
+  const x=p.x+(pose?pose.dir*(pose.neckX+pin*Math.cos(lean)-3*Math.sin(lean)):face*4);
+  const y=p.y+(pose?pose.neckY+pin*Math.sin(lean)+3*Math.cos(lean):-47);
+
   const knots=sash.points,n=10;
   const reset=sash.owner!==p||sash.level!==stage||dt<0||dt>.18||!knots.length||Math.hypot(knots[0].x-x,knots[0].y-y)>76;
   const speed=p.dash>0?1:Math.min(.88,Math.hypot(p.moveVX,p.moveVY)/300);
   const heading=p.dash>0?p.dashA:Math.atan2(p.moveVY,p.moveVX);
   const windX=-Math.cos(heading)*speed,windY=-Math.sin(heading)*speed;
   if(reset||smallMotion){
-    for(let i=0;i<=n;i++)knots[i]={x:x+face*i*4.5,y:y+.26*i*i,dx:0,dy:0};
+    for(let i=0;i<=n;i++)knots[i]={x:x+(back?windX*3+1:face*4.5)*i,y:y+(back?4.2*i:.26*i*i),dx:0,dy:0};
   }else if(dt>0){
     const steps=Math.ceil(dt*70),delta=dt/steps;
     const rx=knots[0].x,ry=knots[0].y;
@@ -4343,10 +4351,19 @@ function drawSash(p,y,face,lean,neckX){
         const a=knots[i],b=knots[i-1],s=i/n;
         const dx=a.x,dy=a.y;
         const breeze=Math.sin(6*t-s*6)*.76+Math.cos(11*t-8*s)*.44;
-        const stretch=5.8+speed*1.8;
-        const forceX=(1-speed)*face*(2.1-1.5*s)+windX*3;
-        const forceY=.18+s*(1-speed)+windY*2+breeze*(.65+speed*.32);
-        const u=a.x-b.x+(a.dx*.7+330*forceX)*delta,v=a.y-b.y+(a.dy*.7+330*forceY)*delta;
+        const stretch=back?4.1+speed*1.65:5.8+speed*1.8;
+        const forceX=back?windX*2.5+(.62+speed*.69)*breeze+.16:
+          (1-speed)*face*(2.1-1.5*s)+windX*3+(front?face*speed*1.4:0);
+        const forceY=back?1.65+Math.max(0,windY)*1.4:
+          .18+s*(1-speed)+windY*(front?.46:2)+breeze*(.65+speed*.32);
+
+        let u=a.x-b.x+(a.dx*.7+330*forceX)*delta,v=a.y-b.y+(a.dy*.7+330*forceY)*delta;
+        // A sudden reversal or backpedal cannot pull the ribbon over the head.
+        if(back)v=Math.max(v,Math.abs(u)*.62,2);
+        else{
+          if(i<=3)u=face*Math.max(1,face*u);
+          if(front)v=Math.max(v,-.36*Math.abs(u));
+        }
         const k=stretch/Math.max(.001,Math.hypot(u,v));
         a.x=b.x+u*k;a.y=b.y+v*k;
         a.dx=clamp((a.x-dx)/delta,-700,700);a.dy=clamp((a.y-dy)/delta,-700,700);
@@ -4354,28 +4371,31 @@ function drawSash(p,y,face,lean,neckX){
     }
   }
   sash.last=t;sash.owner=p;sash.level=stage;
-  ctx.save();ctx.lineJoin="round";ctx.lineCap="round";
+  pen.save();
+  if(pose){pen.scale(pose.dir,1);pen.translate(-p.x,-p.y)}
+  pen.lineJoin="round";pen.lineCap="round";
   const ready=p.ash>=100,accent=activeWeapon()?.color??"#ffcb73";
   const tip=knots[n];
-  if(ready||p.dash>0)glow(tip.x,tip.y,23,accent+"6f");
+  if(ready||p.dash>0)glow(tip.x,tip.y,23,accent+"6f",pen);
   // Stroke the silhouette first so the hem is continuous across all cloth joints.
-  ctx.strokeStyle="#480e21";ctx.lineWidth=9;ctx.beginPath();
-  ctx.moveTo(knots[0].x,knots[0].y);
-  for(let i=1;i<=n;i++)ctx.lineTo(knots[i].x,knots[i].y);
-  ctx.stroke();
+  pen.strokeStyle="#480e21";pen.lineWidth=9;pen.beginPath();
+  pen.moveTo(knots[0].x,knots[0].y);
+  for(let i=1;i<=n;i++)pen.lineTo(knots[i].x,knots[i].y);
+  pen.stroke();
   for(let i=n;i>0;i--){
     const a=knots[i],b=knots[i-1];
-    line(a.x,a.y,b.x,b.y,i%6<2?"#aa182b":"#d03736",7.6-i*.16);
+    line(a.x,a.y,b.x,b.y,i%6<2?"#aa182b":"#d03736",7.6-i*.16,pen);
   }
-  ctx.lineWidth=1.2;ctx.strokeStyle=ready?"#fff4ae":"#ff995b";ctx.beginPath();
-  ctx.moveTo(knots[0].x,knots[0].y-3);
-  for(let i=1;i<=n;i++)ctx.lineTo(knots[i].x,knots[i].y-2.6);
-  ctx.stroke();
+  pen.lineWidth=1.2;pen.strokeStyle=ready?"#fff4ae":"#ff995b";pen.beginPath();
+  pen.moveTo(knots[0].x,knots[0].y-3);
+  for(let i=1;i<=n;i++)pen.lineTo(knots[i].x,knots[i].y-2.6);
+  pen.stroke();
 
-  const end=knots[n-1];line(tip.x,tip.y,end.x,end.y,accent,4);
-  weaponGlint(tip.x,tip.y,ready?4.5:2.7,"#ffe09d");
-  ctx.restore();
+  const end=knots[n-1];line(tip.x,tip.y,end.x,end.y,accent,4,pen);
+  weaponGlint(tip.x,tip.y,ready?4.5:2.7,"#ffe09d",pen);
+  pen.restore();
 }
+
 function drawClasp(p,y,face,lean){
   ctx.save();ctx.translate(p.x,y);ctx.rotate(lean);ctx.scale(face,1);
   ctx.beginPath();ctx.moveTo(-13,-49);ctx.quadraticCurveTo(0,-42,13,-50);
@@ -4721,7 +4741,7 @@ function poseWeapon(g,b,other){
   }
   g.restore();
 }
-function paintHeroBody(g,s,b){
+function paintHeroBody(g,s,b,p){
   g.save();g.translate(b.bodyX,b.bodyY);g.rotate(b.lean);
   g.drawImage(s,b.back?141:3,6,126,126,-21,-16,42,42);
   g.restore();
@@ -4734,8 +4754,14 @@ function paintHeroBody(g,s,b){
   g.lineTo(15,3);g.quadraticCurveTo(1,11,-15,3);g.closePath();
   g.fillStyle="#9c2330";g.fill();g.lineWidth=1;g.strokeStyle="#661c29";g.stroke();
   g.beginPath();g.moveTo(-13,-1);g.quadraticCurveTo(2,6,13,-1);g.strokeStyle="#ff9662";g.stroke();
-  g.fillStyle="#ffbe57";g.beginPath();g.arc(-7,3,3.5,0,TAU);g.fill();
-  g.fillStyle="#fffae6";g.fillRect(-8,1,1.6,4);g.fillRect(-9,2,4,1.6);g.restore();
+  if(b.back){
+    g.restore();
+    drawSash(p,b,g);
+    g.save();g.translate(b.neckX,b.neckY);g.rotate(b.lean);
+  }
+  g.translate(b.back?0:-7,3);
+  g.fillStyle="#ffbe57";g.beginPath();g.arc(0,0,3.5,0,TAU);g.fill();
+  g.fillStyle="#fffae6";g.fillRect(-1,-2,1.6,4);g.fillRect(-2,-1,4,1.6);g.restore();
 }
 function heroFrame(p){
   const img=art.hero;
@@ -4752,6 +4778,7 @@ function heroFrame(p){
   const twoHands=b.id==="spear"||b.id==="hammer"||b.id==="glaive"||b.id==="bow"&&b.act>.1;
   const high=b.back&&!b.slide&&b.gy<b.bodyY+6;
   const glove=b.id==="gauntlets";
+  if(!b.back)drawSash(p,b,g);
   poseFoot(g,s,b,-1);poseFoot(g,s,b,1);
   if(!offFront&&!twoHands){
     poseArm(g,s,b,false);
@@ -4759,7 +4786,7 @@ function heroFrame(p){
     poseGrip(g,s,b.lx,b.ly,glove);
   }
   if(high){poseArm(g,s,b,true);poseWeapon(g,b,false);poseGrip(g,s,b.gx,b.gy,glove)}
-  paintHeroBody(g,s,b);
+  paintHeroBody(g,s,b,p);
   if(offFront||twoHands)poseArm(g,s,b,false);
   if(!high){
     poseArm(g,s,b,true);poseWeapon(g,b,false);
@@ -4833,12 +4860,10 @@ function drawPlayer(actor=heroFrame(player)){
   ctx.fillStyle="#ffdfb3";ctx.beginPath();ctx.moveTo(head.x,head.y);ctx.lineTo(left.x,left.y);ctx.lineTo(right.x,right.y);ctx.fill();
   if(p.inv>0&&p.dash<=0&&Math.sin(visualTime*43)<0)ctx.globalAlpha=.56;
   if(actor){
-    const b=actor.b;
-    drawSash(p,p.y+b.neckY+47*Math.cos(b.lean),-b.dir,b.lean,b.neckX);
     ctx.drawImage(actor.sheet,p.x-112,p.y-132,224,208);
   }else{
     const face=Math.cos(p.a)>.07?-1:1;
-    drawSash(p,p.y,face,0);equippedHero(p,p.y,face,0);drawClasp(p,p.y,face,0);
+    drawSash(p,null);equippedHero(p,p.y,face,0);drawClasp(p,p.y,face,0);
   }
 
   if(p.parry>0){ctx.beginPath();ctx.arc(p.x,p.y,35,p.parryAngle-SHIELD_GUARD.angle,p.parryAngle+SHIELD_GUARD.angle);ctx.strokeStyle="#ffe094";ctx.lineWidth=3;ctx.stroke()}

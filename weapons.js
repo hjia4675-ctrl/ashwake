@@ -429,12 +429,13 @@ function equippedHero(p,y,face,tilt){
 }
 // These paths use only the existing visual clock and attack traces. All coordinates
 // except the cached glow stamps are local to the projectile or strike.
-function weaponGlint(x,y,r,color){
-  ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x-r*.16,y-r*.2);ctx.lineTo(x,y-r*1.5);
-  ctx.lineTo(x+r*.16,y-r*.2);ctx.lineTo(x+r,y);ctx.lineTo(x+r*.16,y+r*.2);
-  ctx.lineTo(x,y+r*1.5);ctx.lineTo(x-r*.16,y+r*.2);ctx.closePath();
-  ctx.fillStyle=color;ctx.fill();
+function weaponGlint(x,y,r,color,pen=ctx){
+  pen.beginPath();pen.moveTo(x-r,y);pen.lineTo(x-r*.16,y-r*.2);pen.lineTo(x,y-r*1.5);
+  pen.lineTo(x+r*.16,y-r*.2);pen.lineTo(x+r,y);pen.lineTo(x+r*.16,y+r*.2);
+  pen.lineTo(x,y+r*1.5);pen.lineTo(x-r*.16,y+r*.2);pen.closePath();
+  pen.fillStyle=color;pen.fill();
 }
+
 function drawWeaponBolt(bolt,actor){
   const {a,id,cast,move}=bolt,c=cast.color,s=move.size;
   // Project the launch at hand height. Bolts keep their ground-plane collision path.
