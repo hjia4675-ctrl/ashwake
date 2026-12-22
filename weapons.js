@@ -196,6 +196,7 @@ function castWeapon(mouse,touch=null){
   const cast=makeWeaponCast(weapon,false,false,makeImpact(id+"R",0,false,4));
   const a=touch?.angle??(id==="shield"&&!mouse&&!touch?p.a:aim(mouse,aimRange,true));
   p.a=a;p.weaponCd=p.weaponCdTotal=weapon.cd;
+  heroCue("weapon",a);
   p.attack=p.attackTotal=Math.max(p.attack,.25);p.comboT=0;
   if(p.buffer)p.buffer.perfect=false;
   sparks(p.x,p.y-15,weapon.color,14,166,a);tone(275,690,.23,.13,"triangle");
@@ -339,8 +340,9 @@ const weaponModels={
   bellstaff:{shaft:39,blade:[[22,-15],[46,-16],[58,-22],[66,-17],[66,17],[58,22],[46,16],[22,15],[33,10],[33,-10]],guard:[[57,-20],[65,-17],[65,17],[57,20]]}
 };
 const weaponCanvases=new Map();
-function weaponModel(id){
-  if(weaponCanvases.has(id))return weaponCanvases.get(id);
+function weaponModel(id,held=false){
+  const key=held&&id==="bow"?"heldBow":id;
+  if(weaponCanvases.has(key))return weaponCanvases.get(key);
   const w=weaponBook[id], shape=weaponModels[id], canvas=document.createElement("canvas");
   canvas.width=272;canvas.height=176;const pen=canvas.getContext("2d");
   if(!pen||pen.isContextLost?.())return null;
@@ -360,9 +362,13 @@ function weaponModel(id){
   if(shape.bow){
     pen.beginPath();pen.moveTo(-5,-37);pen.bezierCurveTo(24,-31,32,-15,26,0);pen.bezierCurveTo(32,15,24,31,-5,37);
     pen.lineWidth=8;pen.strokeStyle="#2a1a20";pen.stroke();pen.lineWidth=5;pen.strokeStyle=metal;pen.stroke();
-    pen.beginPath();pen.moveTo(-6,-36);pen.lineTo(-11,0);pen.lineTo(-6,36);pen.strokeStyle="#f5dfb6";pen.lineWidth=1.4;pen.stroke();
+    if(!held){
+      pen.beginPath();pen.moveTo(-6,-36);pen.lineTo(-11,0);pen.lineTo(-6,36);pen.strokeStyle="#f5dfb6";pen.lineWidth=1.4;pen.stroke();
+    }
+
     for(const side of [-1,1])poly([[9,side*31],[26,side*28],[23,side*15]],metal);
-    poly([[-9,-2],[37,-2],[43,0],[37,2],[-9,2]],metal);mark(25,0,5);
+    if(!held)poly([[-9,-2],[37,-2],[43,0],[37,2],[-9,2]],metal);
+    mark(25,0,5);
   }else{
     poly([[-25,-4],[shape.shaft??11,-4],[shape.shaft??11,4],[-25,4]],shape.shaft?metal:"#5b352e");
     for(let x=-22;x<4;x+=5)poly([[x,-4],[x+2,-4],[x+6,4],[x+4,4]],"#d7a27c","#3d2831",.6);
@@ -389,15 +395,16 @@ function weaponModel(id){
     else mark(6,0,4);
     if(shape.chain){for(let i=0;i<5;i++){pen.beginPath();pen.ellipse(-21-i*2,5+i*4,3.1,5.1,0,0,TAU);pen.lineWidth=1.4;pen.strokeStyle=w.color;pen.stroke()}}
   }
-  canvas.addEventListener("contextlost",()=>weaponCanvases.delete(id));
-  weaponCanvases.set(id,canvas);return canvas;
+  canvas.addEventListener("contextlost",()=>weaponCanvases.delete(key));
+  weaponCanvases.set(key,canvas);return canvas;
 }
-function paintWeapon(id,x,y,a,size){
-  const model=weaponModel(id);
+function paintWeapon(id,x,y,a,size,pen=ctx,held=false){
+  const model=weaponModel(id,held);
   if(!model)return;
-  ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(size,size);
-  ctx.drawImage(model,-37,-44,136,88);ctx.restore();
+  pen.save();pen.translate(x,y);pen.rotate(a);pen.scale(size,size);
+  pen.drawImage(model,-37,-44,136,88);pen.restore();
 }
+
 function equippedHero(p,y,face,tilt){
   const id=p.weapons[p.weaponSlot], w=weaponBook[id];
   ctx.save();ctx.translate(p.x,y);ctx.rotate(tilt);ctx.scale(face,1);
@@ -428,8 +435,22 @@ function weaponGlint(x,y,r,color){
   ctx.lineTo(x,y+r*1.5);ctx.lineTo(x-r*.16,y+r*.2);ctx.closePath();
   ctx.fillStyle=color;ctx.fill();
 }
-function drawWeaponBolt(bolt){
-  const {x,y,a,id,cast,move}=bolt,c=cast.color,s=move.size;
+function drawWeaponBolt(bolt,actor){
+  const {a,id,cast,move}=bolt,c=cast.color,s=move.size;
+  // Project the launch at hand height. Bolts keep their ground-plane collision path.
+  const travel=bolt.back?bolt.left:move.reach-bolt.left;
+  const lift=1-poseEase(travel/165),lead=id==="bow"?13:id==="prism"?32:16;
+  const x=bolt.x+lift*lead*Math.cos(a),y=bolt.y+lift*(lead*Math.sin(a)-28);
+  if(id==="sickle"&&actor?.b.tether===bolt){
+    const hand=actor.b,tx=player.x+hand.dir*hand.gx,ty=player.y+hand.gy;
+    if(Math.hypot(tx-x,ty-y)<345){
+      ctx.save();ctx.beginPath();ctx.moveTo(tx,ty);
+      ctx.quadraticCurveTo((tx+x)/2,(ty+y)/2+(bolt.back?16:6),x,y);
+      ctx.lineWidth=2.6;ctx.strokeStyle="#473f39";ctx.stroke();
+      ctx.setLineDash?.([3,2]);ctx.strokeStyle="#d5e9a2";ctx.lineWidth=1.4;ctx.stroke();ctx.restore();
+    }
+  }
+
   const length=id==="bow"?(cast.basic?64:90):43;
   glow(x,y,s*2+17,c+"63");
   ctx.save();ctx.translate(x,y);ctx.rotate(a);
@@ -542,8 +563,8 @@ function drawWeaponPulse(f,t){
     }
   }
 }
-function drawWeaponCombat(){
-  for(const b of weaponBolts)if(inView(b.x,b.y,96))drawWeaponBolt(b);
+function drawWeaponCombat(actor){
+  for(const b of weaponBolts)if(inView(b.x,b.y,96))drawWeaponBolt(b,actor);
   for(const f of weaponFields)if(!f.arc&&f.delay<.48&&inView(f.x,f.y,f.r+8)){
     const c=f.cast.color,t=1-f.delay/.48;
     oval(f.x,f.y,f.r,f.r,c+"12");circle(f.x,f.y,f.r,c+"91",1.5);

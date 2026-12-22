@@ -1146,6 +1146,7 @@ function castWeapon(mouse,touch=null){
   const cast=makeWeaponCast(weapon,false,false,makeImpact(id+"R",0,false,4));
   const a=touch?.angle??(id==="shield"&&!mouse&&!touch?p.a:aim(mouse,aimRange,true));
   p.a=a;p.weaponCd=p.weaponCdTotal=weapon.cd;
+  heroCue("weapon",a);
   p.attack=p.attackTotal=Math.max(p.attack,.25);p.comboT=0;
   if(p.buffer)p.buffer.perfect=false;
   sparks(p.x,p.y-15,weapon.color,14,166,a);tone(275,690,.23,.13,"triangle");
@@ -1289,8 +1290,9 @@ const weaponModels={
   bellstaff:{shaft:39,blade:[[22,-15],[46,-16],[58,-22],[66,-17],[66,17],[58,22],[46,16],[22,15],[33,10],[33,-10]],guard:[[57,-20],[65,-17],[65,17],[57,20]]}
 };
 const weaponCanvases=new Map();
-function weaponModel(id){
-  if(weaponCanvases.has(id))return weaponCanvases.get(id);
+function weaponModel(id,held=false){
+  const key=held&&id==="bow"?"heldBow":id;
+  if(weaponCanvases.has(key))return weaponCanvases.get(key);
   const w=weaponBook[id], shape=weaponModels[id], canvas=document.createElement("canvas");
   canvas.width=272;canvas.height=176;const pen=canvas.getContext("2d");
   if(!pen||pen.isContextLost?.())return null;
@@ -1310,9 +1312,13 @@ function weaponModel(id){
   if(shape.bow){
     pen.beginPath();pen.moveTo(-5,-37);pen.bezierCurveTo(24,-31,32,-15,26,0);pen.bezierCurveTo(32,15,24,31,-5,37);
     pen.lineWidth=8;pen.strokeStyle="#2a1a20";pen.stroke();pen.lineWidth=5;pen.strokeStyle=metal;pen.stroke();
-    pen.beginPath();pen.moveTo(-6,-36);pen.lineTo(-11,0);pen.lineTo(-6,36);pen.strokeStyle="#f5dfb6";pen.lineWidth=1.4;pen.stroke();
+    if(!held){
+      pen.beginPath();pen.moveTo(-6,-36);pen.lineTo(-11,0);pen.lineTo(-6,36);pen.strokeStyle="#f5dfb6";pen.lineWidth=1.4;pen.stroke();
+    }
+
     for(const side of [-1,1])poly([[9,side*31],[26,side*28],[23,side*15]],metal);
-    poly([[-9,-2],[37,-2],[43,0],[37,2],[-9,2]],metal);mark(25,0,5);
+    if(!held)poly([[-9,-2],[37,-2],[43,0],[37,2],[-9,2]],metal);
+    mark(25,0,5);
   }else{
     poly([[-25,-4],[shape.shaft??11,-4],[shape.shaft??11,4],[-25,4]],shape.shaft?metal:"#5b352e");
     for(let x=-22;x<4;x+=5)poly([[x,-4],[x+2,-4],[x+6,4],[x+4,4]],"#d7a27c","#3d2831",.6);
@@ -1339,15 +1345,16 @@ function weaponModel(id){
     else mark(6,0,4);
     if(shape.chain){for(let i=0;i<5;i++){pen.beginPath();pen.ellipse(-21-i*2,5+i*4,3.1,5.1,0,0,TAU);pen.lineWidth=1.4;pen.strokeStyle=w.color;pen.stroke()}}
   }
-  canvas.addEventListener("contextlost",()=>weaponCanvases.delete(id));
-  weaponCanvases.set(id,canvas);return canvas;
+  canvas.addEventListener("contextlost",()=>weaponCanvases.delete(key));
+  weaponCanvases.set(key,canvas);return canvas;
 }
-function paintWeapon(id,x,y,a,size){
-  const model=weaponModel(id);
+function paintWeapon(id,x,y,a,size,pen=ctx,held=false){
+  const model=weaponModel(id,held);
   if(!model)return;
-  ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(size,size);
-  ctx.drawImage(model,-37,-44,136,88);ctx.restore();
+  pen.save();pen.translate(x,y);pen.rotate(a);pen.scale(size,size);
+  pen.drawImage(model,-37,-44,136,88);pen.restore();
 }
+
 function equippedHero(p,y,face,tilt){
   const id=p.weapons[p.weaponSlot], w=weaponBook[id];
   ctx.save();ctx.translate(p.x,y);ctx.rotate(tilt);ctx.scale(face,1);
@@ -1378,8 +1385,22 @@ function weaponGlint(x,y,r,color){
   ctx.lineTo(x,y+r*1.5);ctx.lineTo(x-r*.16,y+r*.2);ctx.closePath();
   ctx.fillStyle=color;ctx.fill();
 }
-function drawWeaponBolt(bolt){
-  const {x,y,a,id,cast,move}=bolt,c=cast.color,s=move.size;
+function drawWeaponBolt(bolt,actor){
+  const {a,id,cast,move}=bolt,c=cast.color,s=move.size;
+  // Project the launch at hand height. Bolts keep their ground-plane collision path.
+  const travel=bolt.back?bolt.left:move.reach-bolt.left;
+  const lift=1-poseEase(travel/165),lead=id==="bow"?13:id==="prism"?32:16;
+  const x=bolt.x+lift*lead*Math.cos(a),y=bolt.y+lift*(lead*Math.sin(a)-28);
+  if(id==="sickle"&&actor?.b.tether===bolt){
+    const hand=actor.b,tx=player.x+hand.dir*hand.gx,ty=player.y+hand.gy;
+    if(Math.hypot(tx-x,ty-y)<345){
+      ctx.save();ctx.beginPath();ctx.moveTo(tx,ty);
+      ctx.quadraticCurveTo((tx+x)/2,(ty+y)/2+(bolt.back?16:6),x,y);
+      ctx.lineWidth=2.6;ctx.strokeStyle="#473f39";ctx.stroke();
+      ctx.setLineDash?.([3,2]);ctx.strokeStyle="#d5e9a2";ctx.lineWidth=1.4;ctx.stroke();ctx.restore();
+    }
+  }
+
   const length=id==="bow"?(cast.basic?64:90):43;
   glow(x,y,s*2+17,c+"63");
   ctx.save();ctx.translate(x,y);ctx.rotate(a);
@@ -1492,8 +1513,8 @@ function drawWeaponPulse(f,t){
     }
   }
 }
-function drawWeaponCombat(){
-  for(const b of weaponBolts)if(inView(b.x,b.y,96))drawWeaponBolt(b);
+function drawWeaponCombat(actor){
+  for(const b of weaponBolts)if(inView(b.x,b.y,96))drawWeaponBolt(b,actor);
   for(const f of weaponFields)if(!f.arc&&f.delay<.48&&inView(f.x,f.y,f.r+8)){
     const c=f.cast.color,t=1-f.delay/.48;
     oval(f.x,f.y,f.r,f.r,c+"12");circle(f.x,f.y,f.r,c+"91",1.5);
@@ -2569,6 +2590,7 @@ function damage(n,source){
   if(p.inv>0||p.hp<=0)return;
   if(p.parry>0&&source&&Math.abs(turn(angle(p,source)-p.parryAngle))<=SHIELD_GUARD.angle){
     p.parry=0;p.inv=.28;
+    heroCue("block",p.parryAngle);
     const cast=makeWeaponCast(weaponBook.shield,false,false,makeImpact("shieldCounter"));
     weaponStrike(p,p.parryAngle,{shape:"arc",reach:153,arc:SHIELD_GUARD.angle,falloff:SHIELD_GUARD.falloff,stagger:.24},SHIELD_GUARD.counter,cast);
     label(p.x,p.y-48,"格挡反震",cast.color);
@@ -2577,6 +2599,7 @@ function damage(n,source){
   }
   const hit=Math.ceil(n*p.armor);
   p.hp=Math.max(0,p.hp-hit);p.inv=.72+p.hurtInv;
+  heroCue("hurt");
   if(p.hp===0&&p.revives>0){
     p.revives--;p.hp=p.maxHp*REVIVE_HP_PERCENT/100;p.inv=Math.max(p.inv,1.05);
     flash=.23;shake=8;hitStop=.06;
@@ -2662,6 +2685,7 @@ function dash(dx,dy){
   const p=player;if(p.dashCd>0||p.dash>0)return;
   p.dashA=dx||dy?Math.atan2(dy,dx):p.a;p.a=p.dashA;p.dash=.218;p.dashCd=dashCooldown(p);p.dashMinCd=DASH_MIN_COOLDOWN;p.perfect=false;p.dashHits.clear();sfx("dash");
   p.pending=null;p.buffer=null;p.attack=0;p.comboT=0;p.parry=0;
+  heroCue("dodge");
   p.dashImpact=p.dashStrike?makeImpact("dashImpact"):null;
   if(p.dashEdge){p.edge=DASH_EDGE.time;p.edgeSerial++}
   ring(p.x,p.y,38,"#f9946b",.3);
@@ -2671,6 +2695,7 @@ function skill(dx,dy,direction=null){
   if(p.skill>0)return;
   const a=direction??(p.dash>0?p.dashA:Math.hypot(dx,dy)>.12?Math.atan2(dy,dx):p.a);
   p.a=a;p.skill=EMBER_ORB.cooldown*p.skillRate;
+  heroCue("throwAt",a);
   const cast={hits:new Map(),speed:EMBER_ORB.speed*p.orbSpeed,repeat:p.orbRepeat,splash:p.orbSplash,slow:p.orbSlow,impact:makeImpact("emberImpact",0,false,5)};
   const spread=EMBER_ORB.spread*p.orbSpread*Math.min(1,2/p.orbPairs);
   for(let i=0;i<=2*p.orbPairs;i++){
@@ -2728,6 +2753,7 @@ function ultimate(){
   const reach=560*p.ultReach;
   const impact=makeImpact("bellImpact",0,false,1);
   p.ash=Math.min(100,p.ultRefund);
+  heroCue("bell");
   playCombatCue("bellCast",0,false,.61);
   for(const e of foes)if(e.hp>0&&dist(p,e)<=reach&&floorSight(floor,p,e)){
     hurt(e,FLOOR_BELL_DAMAGE[stage]*(e.boss?p.ultBossPower:p.ultPower),angle(p,e),2.3,true,false,false);
@@ -3200,6 +3226,7 @@ function tick(dt){
     }
   }
   p.step+=dt*(len>0?13:4);p.moving=len>.08;actions.clear();touchCasts.clear();
+  stepHeroMotion(p,dt);
   discover();followCamera(dt);
   stepWeaponCombat(dt);
   for(const orb of orbs)moveOrb(orb,dt);
@@ -4225,9 +4252,9 @@ function drawMob(e){
 }
 // Visual-only cloth follows the previous rendered pose. Never write to player or the save.
 const sash={points:[],last:-1,owner:null,level:-1};
-function drawSash(p,y,face,lean){
+function drawSash(p,y,face,lean,neckX){
   const t=smallMotion?0:visualTime,dt=t-sash.last;
-  const x=p.x+Math.sin(lean)*47+face*4;
+  const x=p.x+(neckX??Math.sin(lean)*47)+face*4;
   y-=47*Math.cos(lean);
   const knots=sash.points,n=10;
   const reset=sash.owner!==p||sash.level!==stage||dt<0||dt>.18||!knots.length||Math.hypot(knots[0].x-x,knots[0].y-y)>76;
@@ -4288,7 +4315,431 @@ function drawClasp(p,y,face,lean){
   oval(7,-44,4.1,4.5,"#763c20");oval(7,-44,3.2,3.6,"#ffc866");weaponGlint(7,-45,2.4,"#fffce2");
   ctx.restore();
 }
-function drawPlayer(){
+// Pose data lives only in the renderer. Its clock pauses with the fight and hit stop.
+let heroRig;
+function motionFor(p){
+  if(!heroRig||heroRig.owner!==p||heroRig.level!==stage||heroRig.last>elapsed){
+    const a=p.a||0;
+    heroRig={owner:p,level:stage,last:elapsed,phase:.17,vx:0,vy:0,run:0,dir:Math.cos(a)>.08?1:-1,
+      look:Math.cos(a),up:0,slot:p.weapons[p.weaponSlot],swap:-10,throwAt:-10,bell:-10,
+      weapon:-10,dodge:-10,hurt:-10,block:-10,strike:a,spell:a};
+  }
+  return heroRig;
+}
+function heroCue(kind,a){
+  const r=motionFor(player);
+  r[kind]=elapsed;
+  if(kind==="throwAt")r.spell=a;
+  if(kind==="weapon"||kind==="block")r.strike=a;
+  if(kind==="dodge")r.weapon=r.block=r.throwAt=-10;
+}
+function stepHeroMotion(p,dt){
+  const r=motionFor(p),id=p.weapons[p.weaponSlot];
+  if(id!==r.slot){r.slot=id;r.swap=elapsed;r.weapon=r.block=-10}
+  r.last=elapsed;
+  if(p.pending)r.strike=p.pending.a;
+  const speed=Math.hypot(p.moveVX,p.moveVY),amount=Math.min(1,speed/220);
+  // Count the distance actually walked. Walking into a wall cannot cycle the feet.
+  if(speed>1)r.phase=(r.phase+dt*Math.min(4.1,(speed+14)/(66+29*amount)))%1;
+  const follow=1-Math.exp(-dt*26);
+  r.run+=(amount-r.run)*follow;
+  r.vx+=(p.moveVX/Math.max(1,speed)-r.vx)*follow;
+  r.vy+=(p.moveVY/Math.max(1,speed)-r.vy)*follow;
+  const a=p.dash>0?p.dashA:p.parry>0?p.parryAngle:elapsed-r.throwAt<.17?r.spell:p.attack>0?r.strike:p.a;
+  const look=Math.cos(a);
+  r.look+=(look-r.look)*follow;
+  if(Math.abs(look)>.14&&(p.attack>0||p.dash>0||Math.abs(r.look)>.08))r.dir=Math.sign(look);
+  if(speed>8||p.attack>0||p.dash>0||elapsed-r.throwAt<.2)r.up+=(-Math.sin(a)-r.up)*follow;
+}
+function poseEase(t){t=clamp(t,0,1);return t*t*(3-2*t)}
+function poseMix(x,y,t){return x+(y-x)*t}
+function posePulse(t,peak,end){
+  return t<peak?poseEase(t/peak):1-poseEase((t-peak)/(end-peak));
+}
+
+// The actor faces local +X. Body and grip targets use the same wind-up as the hit.
+function heroPose(p){
+  const r=motionFor(p),now=elapsed,dir=r.dir,id=p.weapons[p.weaponSlot],combo=p.combo;
+  const dash=p.dash>0?1-p.dash/.218:1;
+  const slide=p.dash>0?.54+.46*Math.sin(PI*dash):.54*(1-poseEase((now-r.dodge-.218)/.095));
+  const settle=posePulse(now-r.dodge-.18,.075,.19);
+  const hurt=posePulse(now-r.hurt+.034,.054,.245),bell=posePulse(now-r.bell+.045,.145,.54);
+  const orb=posePulse(now-r.throwAt+.052,.105,.34),guard=p.parry>0?poseEase(p.parry/.135):0;
+  const swap=posePulse(now-r.swap+.066,.09,.29),block=posePulse(now-r.block+.07,.09,.31);
+  const skillT=now-r.weapon,weaponSkill=id&&id===r.slot&&skillT<.56&&p.comboT===0;
+  const basic=p.attack>0&&p.attackTotal>0&&p.comboT>0;
+  const move=basic?(weaponBook[id]?.moves||swordMoves)[combo]:null;
+  const strike=basic||weaponSkill||block>0;
+  const a=p.dash>0?p.dashA:guard?p.parryAngle:p.pending?p.pending.a:strike?r.strike:orb?r.spell:p.a;
+  const ax=dir*Math.cos(a),ay=Math.sin(a),aim=Math.atan2(ay,Math.max(.085,ax));
+  const hammer=id==="hammer",bow=id==="bow",pair=id==="gauntlets"||id==="daggers";
+  const heavy=weaponSkill||basic&&combo===2;
+  let wind=0,hit=block,follow=0,release=0;
+  if(move){
+    const contact=move.wind/(move.total||move.cycle),t=1-p.attack/p.attackTotal;
+    const before=t/contact;
+    release=(t-contact)/(1-contact);
+    wind=posePulse(before,.56,1);
+    hit=before<1?poseEase((before-.56)/.44):1-poseEase(release/.83);
+    follow=posePulse(release,.26,.98);
+  }else if(weaponSkill){
+    // Instant skills start in the impact pose. The slam has a real .12s delay.
+    release=hammer?(skillT-.12)/.38:skillT/.39;
+    wind=hammer?posePulse(skillT+.06,.115,.18):0;
+    hit=posePulse(release+.16,.16,1);
+    follow=posePulse(release,.32,1);
+  }
+  const swing=heavy?1.18:1,side=combo===1&&!weaponSkill?-1:1;
+  const push=(hit-.52*wind)*swing,act=Math.min(1,wind+hit+follow*.5+guard);
+  const run=r.run*(1-slide),vx=r.vx*dir,vy=r.vy,cycle=r.phase*TAU;
+  const stride=Math.cos(cycle-.98)*run, bounce=Math.sin(2*cycle-.7)*run;
+  const breath=smallMotion?0:Math.sin(visualTime*3.3);
+  const crouch=(hammer?5:2.5)*hit+2*wind+3.2*guard+5*settle+4*hurt;
+  const hipY=-17+crouch+slide*4+bounce*2.2+breath*.58*(1-run)-bell*5;
+  const hipX=-.95*stride+push*ax*2+slide*ax*2;
+  const lean=.16*vx*run+.46*ax*slide+.18*ax*push+.11*guard-.18*hurt-.095*bell+.11*orb;
+  const bodyX=hipX+Math.sin(lean)*21,bodyY=hipY-21*Math.cos(lean);
+  const neckX=hipX+Math.sin(lean)*30,neckY=hipY-30*Math.cos(lean);
+  const headAngle=lean*.48+ay*(act*.14+.06)-.15*bell+.085*hurt-.045*stride;
+  const back=r.up>.68,front=r.up<-.72||(!strike&&run>.2&&Math.abs(r.look)<.4&&!back&&Math.abs(vx)>.28);
+  const rest=aim*.38-.30+(hammer||id==="glaive"?-.24:id==="shield"||pair||bow?.23:0);
+  const idleSwing=.16*stride+.037*breath*(1-run);
+  let angle=rest+idleSwing,reach=22,high=0,off=0,tilt=0;
+  let gx=bodyX+(bow?7:21)-5*stride,gy=bodyY+16-5*run+2*stride+1.8*breath*(1-run);
+  let lx=bodyX-17+10*stride,ly=bodyY+18-6*run-4*stride;
+  let otherAngle=-.9+idleSwing,draw=0;
+  const weight=clamp(wind+hit+follow*.52+guard,0,1);
+  if(pair){
+    lx=bodyX-19+5*stride;ly=bodyY+(id==="daggers"?18:8)-3*run-4*stride;
+    gy-=4;
+    otherAngle=(id==="daggers"?2.48:-1.05)+.23*stride;
+  }
+  if(strike||guard){
+    switch(id){
+      case "bow":
+        reach=30;high=-4;
+        draw=move?poseEase((release+.22)/.15)*(1-poseEase(release/.085)):1-poseEase(skillT/.065);
+        tilt=-.105*follow;
+        break;
+      case "spear":
+        reach=32+3*hit;high=2;off=-wind*9;tilt=-.16*wind+.09*follow;
+        break;
+      case "hammer":
+        reach=29;off=-18*wind;high=-20*wind+10*hit-3*follow;
+        tilt=-1.76*wind+.39*hit+.11*follow;
+        break;
+      case "gauntlets":
+        reach=33;high=-3-6*follow;off=-6*wind;tilt=side<0?.66*wind-.51*follow:-.12*wind;
+        break;
+      case "daggers":
+        reach=32;tilt=heavy?-.18*wind:side*(-1.35*wind+.92*follow);
+        high=heavy?1:side*(-10*wind+10*follow);
+        break;
+      case "shield":
+        reach=guard?24:30;high=-3;tilt=heavy&&!guard?.65*(follow-wind):-.17*wind;
+        break;
+      case "prism":
+        reach=26;high=-6-11*wind;tilt=-.91*wind-.24*follow;
+        break;
+      case "bellstaff":
+        reach=24;high=-9-8*wind;tilt=side*(-1.2*wind+.82*follow)-.35*hit;
+        break;
+      default:{
+        const stab=!id&&combo===1;
+        reach=stab?34:27;
+        const cut=stab?-.19*wind:side*(-1.46*wind+1.19*follow);
+        tilt=cut*(heavy?1.29:1);high=stab?1:cut*9;off=stab?-12*wind:-Math.abs(cut)*6;
+      }
+    }
+    // For fast moves even a single frame just before impact reads as a wind-up.
+    const frontReach=reach+(heavy?2:0);
+    const targetX=bodyX+frontReach*(.43+.57*Math.abs(ax))+off-(bow?16:0)*Math.cos(aim);
+    const targetY=bodyY+8+ay*(ay>0?19:15)+high-(bow?16:0)*Math.sin(aim);
+    const left=pair&&side<0;
+    if(left){
+      lx=poseMix(lx,targetX,weight);ly=poseMix(ly,targetY,weight);
+      otherAngle=poseMix(otherAngle,aim,weight)+tilt;
+      gx-=11*weight;gy-=4*weight;angle-=.7*weight;
+    }else{
+      gx=poseMix(gx,targetX,weight);gy=poseMix(gy,targetY,weight);
+      angle=poseMix(angle,aim,weight)+tilt;
+      if(pair&&heavy){
+        lx=poseMix(lx,targetX-8,weight);ly=poseMix(ly,targetY+9,weight);
+        otherAngle=poseMix(otherAngle,aim+.28,weight);
+      }else{
+        lx-=6*hit;ly-=7*act;
+      }
+    }
+  }
+  // A separate casting arm allows an orb to be released while attacking.
+  const free=(1-act)*(1-slide);
+  if(!strike&&orb>0){gx-=10*orb;gy+=4*orb;angle+=.63*orb}
+  const casting=orb*(1-bell)*(1-slide);
+  lx=poseMix(lx,bodyX+Math.cos(r.spell)*dir*29,casting);
+  ly=poseMix(ly,bodyY+Math.sin(r.spell)*22+3,casting);
+  gx+=free*(3*swap-5*hurt);gy-=free*(12*swap+6*hurt);angle-=free*(1.19*swap+.7*hurt);
+  const open=bell*(1-slide);
+  gx=poseMix(gx,bodyX+24,open);gy=poseMix(gy,bodyY-13,open);angle=poseMix(angle,-.97,open);
+  lx=poseMix(lx,bodyX-24,open);ly=poseMix(ly,bodyY-13,open);otherAngle=poseMix(otherAngle,-2.17,open);
+  gx=poseMix(gx,bodyX-17,slide);gy=poseMix(gy,bodyY+15,slide);
+  angle=poseMix(angle,2.82-.5*ay,slide);
+  lx=poseMix(lx,bodyX+24*ax,slide);ly=poseMix(ly,bodyY+ay*15+4,slide);
+  otherAngle=poseMix(otherAngle,aim,slide);
+  // Place both hands on a common rigid shaft, or on opposite sides of the bow.
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  if(bow){
+    const grip=17;
+    gx+=grip*ux;gy+=grip*uy;
+    const pull=weight*(1-open)*(1-casting)*(1-slide);
+    lx=poseMix(lx,gx-(26+draw*18)*ux,pull);ly=poseMix(ly,gy-(26+draw*18)*uy,pull);
+  }else if(hammer||id==="spear"||id==="glaive"){
+    const hold=(1-open)*(1-casting)*(1-slide);
+    lx=poseMix(lx,gx-13*ux,hold);ly=poseMix(ly,gy-13*uy,hold);
+  }
+  const loose=bow&&strike&&release>=0&&release<.8;
+  const tether=id==="sickle"&&!weaponSkill&&weaponBolts.find(b=>b.id==="sickle");
+  return {id,dir,run,vx,vy,phase:r.phase,stride,back,front,lean,hipX,hipY,bodyX,bodyY,neckX,neckY,headAngle,loose,tether,
+    gx,gy,lx,ly,angle,otherAngle,draw,pair,ax,ay,slide,push,hit,hurt,bell,casting,act,guard,heavy,weaponSkill};
+}
+
+// One tiny atlas from the existing model. The original eyes, smile and belly stay
+// intact. Only the newly exposed joints and the back need hand-painted shading.
+function makeHeroParts(g){
+  const img=art.hero;
+  g.scale(3,3);
+  const ramp=(x,y,r,colors)=>{
+    const s=g.createRadialGradient(x,y,0,x,y,r);
+    colors.forEach(([at,c])=>s.addColorStop(at,c));return s;
+  };
+  const spot=(x,y,w,h,c)=>{
+    g.beginPath();g.ellipse(x,y,w,h,0,0,TAU);g.fillStyle=c;g.fill();
+  };
+  const skin=(x,y,r)=>ramp(x,y,r,[[0,"#ffee86"],[.48,"#f5cf37"],[.79,"#e9a327"],[1,"#b56820"]]);
+  // Torso and back, at (22,24) and (68,24).
+  for(const back of [false,true]){
+    g.save();g.translate(back?68:22,24);
+    g.beginPath();g.moveTo(-11,-20);
+    g.bezierCurveTo(-16,-16,-20,-4,-17,9);
+    g.bezierCurveTo(-14,23,11,23,16,11);
+    g.bezierCurveTo(21,0,14,-17,11,-20);g.closePath();
+    g.fillStyle=skin(5,-10,33);g.fill();
+    g.strokeStyle="#ffdb72";g.lineWidth=.65;g.stroke();g.clip();
+    if(!back){
+      g.save();g.scale(-1,1);
+      g.drawImage(img,18,70,121,151,-17.6,-20.5,35.9,40.6);g.restore();
+    }
+    const shade=g.createLinearGradient(0,-20,0,20);
+    shade.addColorStop(0,"#62241284");shade.addColorStop(.31,"#c1590000");shade.addColorStop(.71,"#84240000");shade.addColorStop(1,"#49201a75");
+    g.fillStyle=shade;g.fillRect(-20,-20,40,41);g.restore();
+  }
+  for(let view=0;view<3;view++)for(let closed=0;closed<=1;closed++){
+    g.save();g.translate(18+view*36,64+closed*32);
+    // Pivot at the neck. Positive X looks toward the weapon.
+    g.beginPath();g.moveTo(-14,4);g.bezierCurveTo(-7,-4,-13,-18,0,-19);
+    g.bezierCurveTo(13,-19,8,-5,14,4);g.quadraticCurveTo(0,9,-14,4);g.closePath();
+    g.fillStyle=skin(1,-17,26);g.fill();
+    g.strokeStyle="#fff3b0";g.lineWidth=.85;g.stroke();
+    if(view===0){
+      g.save();g.scale(-1,1);
+      g.drawImage(img,31,0,109,87,-14.7,-19.25,29.5,23.85);
+      g.restore();
+    }else if(view===1){
+      g.beginPath();g.moveTo(-5,-7);g.quadraticCurveTo(-.8,-5,4,-7);
+      g.strokeStyle="#875219";g.lineWidth=.63;g.stroke();
+    }
+    if(view!==2)for(const x of view===0?[.35,9.12]:[-6.18,6.18]){
+      if(closed){
+        spot(x,-11.9,2.68,3,"#f3cc43");
+        g.beginPath();g.moveTo(x-1.85,-12);g.quadraticCurveTo(x,-10.7,x+1.85,-12);
+        g.strokeStyle="#543f22";g.lineWidth=.83;g.stroke();
+      }else if(view===1)g.drawImage(img,74,16,22,23,x-2.96,-15,5.92,6.3);
+      if(!closed)spot(x+.22,-12.54,.55,.55,"#fffeca");
+    }
+    g.restore();
+  }
+  // Tapered upper and lower limbs. Their round ends overlap at the joints.
+  for(let i=0;i<4;i++){
+    const x=120+18*i,rx=i===2?5.2:i===3?4.4:4.05,ry=i===3?2.95:i===1?3.33:rx-.55;
+    g.save();g.translate(x,9);
+    const light=g.createLinearGradient(-rx,0,rx,0);
+    light.addColorStop(0,"#bd6a1a");light.addColorStop(.22,"#e29a1e");light.addColorStop(.72,"#f5cb3d");light.addColorStop(1,"#fbe169");
+    g.fillStyle=light;g.beginPath();g.moveTo(-rx,0);g.arc(0,0,rx,PI,TAU);
+    g.lineTo(ry,16);g.arc(0,16,ry,0,PI);g.closePath();g.fill();
+    if(i%2){
+      g.clip();const dip=g.createLinearGradient(0,2,0,19);
+      dip.addColorStop(0,"#ac541000");dip.addColorStop(.65,"#a453193b");dip.addColorStop(1,i===1?"#473022":"#724020");
+      g.fillStyle=dip;g.fillRect(-6,0,12,22);
+    }
+    g.restore();
+  }
+  g.translate(126,47);
+  g.beginPath();g.moveTo(-4,1);g.quadraticCurveTo(-3,-4,1,-3);g.bezierCurveTo(6,-1,11,-2,11,2);
+  g.bezierCurveTo(10,4,5,3,2,3);g.quadraticCurveTo(-5,4,-4,1);
+  g.fillStyle=ramp(2,-3,8,[[0,"#e3b65d"],[.63,"#9d723b"],[1,"#674829"]]);g.fill();
+  g.strokeStyle="#452b21";g.lineWidth=.72;g.stroke();
+  spot(9,1.2,1.1,.7,"#e4bd7a");
+  g.translate(26,0);
+  spot(0,0,4.26,4.35,ramp(1,-2,7,[[0,"#a1814e"],[.33,"#725638"],[.9,"#372922"]]));
+  spot(1.6,-2,2.4,1.55,"#95703e");spot(1.8,-2.7,1.4,.52,"#f2bf75");
+}
+
+function poseLimb(g,s,i,x,y,tx,ty){
+  const dx=tx-x,dy=ty-y;
+  g.save();g.translate(x,y);g.rotate(Math.atan2(-dx,dy));
+  g.scale(1,Math.max(.42,Math.hypot(dx,dy)/16));
+  g.drawImage(s,(113+i*18)*3,6,42,90,-7,-7,14,30);g.restore();
+}
+function poseFoot(g,s,b,side){
+  const f=(b.phase+(side>0?.5:0))%1;
+  const tread=f<.34?1-2*f/.34:2*poseEase((f-.34)/.66)-1;
+  const lift=Math.sin(PI*clamp((f-.34)/.66,0,1));
+  const drive=tread*15*b.run;
+  const hx=b.hipX+side*7,hy=b.hipY-3;
+  const step=(b.push*4+b.slide*8)*side;
+  const x=side*(9-4*b.run*Math.abs(b.vx))+drive*b.vx+step*b.ax-b.slide*b.ax*10;
+  const floor=2+side*1.1+drive*b.vy*.48+step*b.ay*.42;
+  const rise=lift*(7-2*tread)*b.run+(side<0?9:3)*b.slide+b.bell*5;
+  const y=floor-rise;
+  const knee=3.1+lift*b.run*5+4*b.hit+3*b.slide;
+  const kx=(hx+x)*.5+knee*(b.front||b.back?side*.49:1),ky=(hy+y)*.5-1.4;
+  g.save();g.globalAlpha=.5*clamp(1-rise/10,0,1);
+  g.fillStyle="#170c19";g.beginPath();g.ellipse(x+2,floor+3,8.2,2.1,0,0,TAU);g.fill();g.restore();
+  poseLimb(g,s,2,hx,hy,kx,ky);poseLimb(g,s,3,kx,ky,x,y);
+  g.save();g.translate(x,y);g.rotate(-.55*lift*tread*b.run+.42*b.slide);
+  if(b.front||b.back)g.scale(side*.73,1);
+  g.drawImage(s,360,126,57,30,-6,-5,19,10);g.restore();
+}
+function poseArm(g,s,b,near){
+  const sign=near?1:-1,x=b.bodyX+sign*(12-b.act*3),y=b.bodyY-2+sign*b.stride*2;
+  const tx=near?b.gx:b.lx,ty=near?b.gy:b.ly;
+  const dx=tx-x,dy=ty-y,len=Math.max(.01,Math.hypot(dx,dy));
+  const elbow=Math.sqrt(Math.max(4,14*14-len*len*.25));
+  const ex=(x+tx)*.5+sign*elbow*.7,ey=(y+ty)*.5+elbow*.82;
+  poseLimb(g,s,0,x,y,ex,ey);poseLimb(g,s,1,ex,ey,tx,ty);
+}
+function poseGrip(g,s,x,y,glove){
+  if(!glove)g.drawImage(s,438,123,36,36,x-6,y-6,12,12);
+}
+
+function poseWeapon(g,b,other){
+  const {id}=b,x=other?b.lx:b.gx,y=other?b.ly:b.gy,a=other?b.otherAngle:b.angle;
+  const size=(b.pair?.61:.71)*(1-.13*b.slide);
+  g.save();g.translate(x,y);g.rotate(a);
+  if(id==="bow"){
+    // Only the limbs of a held bow are baked. Draw the string to the nocking hand.
+    const nock=-25-19*b.draw;
+    g.translate(-17,0);paintWeapon(id,0,0,0,size,g,true);
+    g.beginPath();g.moveTo(-4,-36*size);g.lineTo(nock+17,0);g.lineTo(-4,36*size);
+    g.strokeStyle="#fff2c8";g.lineWidth=1.05;g.stroke();
+    if(!b.loose){
+      const tail=nock+17,tip=tail+51;
+      g.beginPath();g.moveTo(tail,0);g.lineTo(tip,0);g.strokeStyle="#dba671";g.lineWidth=2;g.stroke();
+      g.beginPath();g.moveTo(tip+5,0);g.lineTo(tip-4,-3);g.lineTo(tip-2,0);g.lineTo(tip-4,3);
+      g.fillStyle="#fff4d5";g.fill();
+    }
+  }else if(id==="sickle"&&b.tether){
+    g.fillStyle="#694530";g.fillRect(-10,-2.7,22,5.4);
+    g.fillStyle="#ccec8f";g.fillRect(9,-4,4,8);
+  }else if(id){
+    paintWeapon(id,0,0,0,size,g);
+    if(id==="prism"||id==="bellstaff"){
+      g.beginPath();g.arc((id==="prism"?64:48)*size,0,2+4*b.hit,0,TAU);
+      g.fillStyle=weaponBook[id].color;g.fill();
+    }
+  }else{
+    g.fillStyle="#462132";g.fillRect(-7,-2,16,4);
+    g.beginPath();g.moveTo(4,-4);g.lineTo(26,-3);g.lineTo(37,0);g.lineTo(26,3);g.lineTo(4,4);g.closePath();
+    g.strokeStyle="#53231c";g.lineWidth=1.3;g.stroke();g.fillStyle="#c66438";g.fill();
+    g.fillStyle="#fff0c7";g.fillRect(5,-3,21,1.7);g.fillStyle="#ffbb67";g.fillRect(6,-.6,26,1.2);
+    g.fillStyle="#ffda85";g.fillRect(3,-7,2.6,14);
+  }
+  g.restore();
+}
+function paintHeroBody(g,s,b){
+  g.save();g.translate(b.bodyX,b.bodyY);g.rotate(b.lean);
+  g.drawImage(s,b.back?141:3,6,126,126,-21,-16,42,42);
+  g.restore();
+  const blink=!smallMotion&&(visualTime+1.13)%3.71<.102||b.hurt>.69;
+  const view=b.back?2:b.front?1:0;
+  g.save();g.translate(b.neckX,b.neckY-2);g.rotate(b.headAngle);
+  g.drawImage(s,view*108+3,blink?228:132,102,84,-17,-20,34,28);g.restore();
+  g.save();g.translate(b.neckX,b.neckY);g.rotate(b.lean);
+  g.beginPath();g.moveTo(-13,-2);g.quadraticCurveTo(1,5,13,-2);
+  g.lineTo(15,3);g.quadraticCurveTo(1,11,-15,3);g.closePath();
+  g.fillStyle="#9c2330";g.fill();g.lineWidth=1;g.strokeStyle="#661c29";g.stroke();
+  g.beginPath();g.moveTo(-13,-1);g.quadraticCurveTo(2,6,13,-1);g.strokeStyle="#ff9662";g.stroke();
+  g.fillStyle="#ffbe57";g.beginPath();g.arc(-7,3,3.5,0,TAU);g.fill();
+  g.fillStyle="#fffae6";g.fillRect(-8,1,1.6,4);g.fillRect(-9,2,4,1.6);g.restore();
+}
+function heroFrame(p){
+  const img=art.hero;
+  if(!img?.complete||!img.naturalWidth)return null;
+  const s=scenicPlate("hero-parts",564,324,makeHeroParts);
+  const density=touchUI?1.5:2;
+  const sheet=scenicPlate("hero-pose-"+density,224*density,208*density,()=>{});
+  const g=sheet?.getContext("2d");
+  if(!s||!g||g.isContextLost?.())return null;
+  const b=heroPose(p);
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sheet.width,sheet.height);
+  g.setTransform(density*b.dir,0,0,density,112*density,132*density);
+  const offFront=b.casting>0||b.pair;
+  const twoHands=b.id==="spear"||b.id==="hammer"||b.id==="glaive"||b.id==="bow"&&b.act>.1;
+  const high=b.back&&!b.slide&&b.gy<b.bodyY+6;
+  const glove=b.id==="gauntlets";
+  poseFoot(g,s,b,-1);poseFoot(g,s,b,1);
+  if(!offFront&&!twoHands){
+    poseArm(g,s,b,false);
+    if(b.pair)poseWeapon(g,b,true);
+    poseGrip(g,s,b.lx,b.ly,glove);
+  }
+  if(high){poseArm(g,s,b,true);poseWeapon(g,b,false);poseGrip(g,s,b.gx,b.gy,glove)}
+  paintHeroBody(g,s,b);
+  if(offFront||twoHands)poseArm(g,s,b,false);
+  if(!high){
+    poseArm(g,s,b,true);poseWeapon(g,b,false);
+    poseGrip(g,s,b.gx,b.gy,glove||b.id==="shield");
+  }
+  if(offFront||twoHands){
+    if(b.pair)poseWeapon(g,b,true);
+    poseGrip(g,s,b.lx,b.ly,glove);
+  }
+  if(b.casting>0||b.bell>0){
+    g.beginPath();g.arc(b.lx,b.ly,2.3+3*b.casting,0,TAU);
+    g.fillStyle=b.bell>0?"#fff8bf":"#ffd480";g.globalAlpha=Math.max(b.casting,b.bell);g.fill();g.globalAlpha=1;
+  }
+  return {sheet,b};
+}
+
+function castHeroOnStone(actor,time){
+  const {x,y}=player,sheet=actor.sheet;
+  const room=floor.nodes[floor.owners[tileAt(x,y)]];
+  const rake=room?room.flip*.32-(x-room.x)*.0012:.34;
+  ctx.save();ctx.translate(x,y+4);
+  if((stage===1||stage===4)&&!slowMobile){
+    ctx.save();ctx.transform(1,0,.04,-.69,0,2);
+    ctx.globalAlpha=stage===1?.33:.16;
+    const bands=touchUI?3:6,sh=sheet.height/bands,dh=208/bands;
+    for(let i=0;i<bands;i++){
+      const offset=Math.sin(y*.15+i*1.2+time*3)*(1-i/bands)*2.8;
+      ctx.drawImage(sheet,0,i*sh,sheet.width,sh,-112+offset,dh*i-132,224,dh);
+    }
+    ctx.restore();
+    if(stage===1&&player.moving&&!smallMotion){
+      const k=time*2%1;
+      ctx.beginPath();ctx.ellipse(0,0,17+32*k,6+12*k,0,0,TAU);ctx.strokeStyle="#bceaff";ctx.lineWidth=1.1;ctx.globalAlpha=.59*(1-k);ctx.stroke();
+    }
+  }
+  const shadow=scenicPlate("hero-cast",168,156,()=>{});
+  const g=shadow?.getContext("2d");
+  if(g&&!g.isContextLost?.()){
+    g.globalCompositeOperation="copy";g.drawImage(sheet,0,0,168,156);
+    g.globalCompositeOperation="source-in";g.fillStyle="#03020abc";g.fillRect(0,0,168,156);
+    ctx.globalAlpha=stage===1?.41:.77;ctx.transform(1,0,rake,-.61,0,0);
+    ctx.drawImage(shadow,-112,-132,224,208);
+  }
+  ctx.restore();
+}
+function drawPlayer(actor=heroFrame(player)){
   const p=player;
   groundShadow(p.x,p.y,22,false);
   const ready=p.ash>=100,time=smallMotion?0:visualTime;
@@ -4315,12 +4766,15 @@ function drawPlayer(){
   const head=range(p.x,p.y+2,p.a,25),left=range(head.x,head.y,p.a+2.45,6),right=range(head.x,head.y,p.a-2.45,6);
   ctx.fillStyle="#ffdfb3";ctx.beginPath();ctx.moveTo(head.x,head.y);ctx.lineTo(left.x,left.y);ctx.lineTo(right.x,right.y);ctx.fill();
   if(p.inv>0&&p.dash<=0&&Math.sin(visualTime*43)<0)ctx.globalAlpha=.56;
-  const swing=p.attackTotal?Math.sin(p.attack/p.attackTotal*PI)*.19:0;
-  const tilt=p.dash>0?.23:p.pending?-.13:swing;
-  const height=p.y+Math.sin(p.step*2)*(p.moving?3:1.1),face=Math.cos(p.a)>.07?-1:1,lean=Math.cos(p.a)*tilt;
-  drawSash(p,height,face,lean);
-  equippedHero(p,height,face,lean);
-  drawClasp(p,height,face,lean);
+  if(actor){
+    const b=actor.b;
+    drawSash(p,p.y+b.neckY+47*Math.cos(b.lean),-b.dir,b.lean,b.neckX);
+    ctx.drawImage(actor.sheet,p.x-112,p.y-132,224,208);
+  }else{
+    const face=Math.cos(p.a)>.07?-1:1;
+    drawSash(p,p.y,face,0);equippedHero(p,p.y,face,0);drawClasp(p,p.y,face,0);
+  }
+
   if(p.parry>0){ctx.beginPath();ctx.arc(p.x,p.y,35,p.parryAngle-SHIELD_GUARD.angle,p.parryAngle+SHIELD_GUARD.angle);ctx.strokeStyle="#ffe094";ctx.lineWidth=3;ctx.stroke()}
   ctx.globalAlpha=1;
 }
@@ -4350,7 +4804,9 @@ function drawSlash(f){
 }
 function drawEmber(orb){
   const outer=Math.abs(orb.side)>=2,r=outer?7.5:orb.side?9:10.5;
-  const x=orb.x,y=orb.y-8,heat=outer?"#ffbd52":"#ff712b";
+  // Lift the start of the trail to the casting palm, then meet the ground-plane path.
+  const lift=1-poseEase((elapsed-(heroRig?.throwAt??-10))/.21);
+  const x=orb.x+Math.cos(orb.a)*lift*9,y=orb.y-8+lift*(Math.sin(orb.a)*9-23),heat=outer?"#ffbd52":"#ff712b";
   const wave=smallMotion?0:Math.sin(visualTime*32+orb.side*3)*.22;
   glow(x,y,r*4.7,heat+"8b");
   ctx.save();ctx.translate(x,y);ctx.rotate(orb.a);ctx.scale(r,r);
@@ -4422,7 +4878,7 @@ function bellWave(f,life){
   ctx.restore();
 
 }
-function drawEffects(){
+function drawEffects(actor){
   for(const orb of orbs)if(inView(orb.x,orb.y,65))drawEmber(orb);
 
   for(const s of shots){
@@ -4439,7 +4895,8 @@ function drawEffects(){
     if(f.type==="slash")drawSlash(f);
     if(f.type==="ghost"){
       ctx.globalAlpha=life*.19;
-      if(!slowMobile)equippedHero({x:f.x,a:f.a,weapons:[f.id],weaponSlot:0,dash:1},f.y,Math.cos(f.a)>.07?-1:1,0);
+      if(!slowMobile&&actor&&actor.b.id===f.id)ctx.drawImage(actor.sheet,f.x-112,f.y-132,224,208);
+      else if(!slowMobile)equippedHero({x:f.x,a:f.a,weapons:[f.id],weaponSlot:0,dash:1},f.y,Math.cos(f.a)>.07?-1:1,0);
       glow(f.x,f.y-11,34,"#ffcb8d");
     }
     if(f.type==="ring"){
@@ -4607,7 +5064,8 @@ function draw(){
   drawArena();
   drawLight();
   const lightTime=smallMotion?0:visualTime;
-  castOnStone(player,lightTime);
+  const actor=heroFrame(player);
+  if(actor)castHeroOnStone(actor,lightTime);else castOnStone(player,lightTime);
   for(const e of foes){
     if(inView(e.x,e.y,135))castOnStone(e,lightTime);
     if(e.boss)drawAscension(e,lightTime);
@@ -4631,9 +5089,9 @@ function draw(){
   }
   drawTouchAim();
   const entities=[...visible,player].sort((a,b)=>a.y-b.y);
-  for(const entity of entities)entity===player?drawPlayer():drawMob(entity);
-  drawWeaponCombat();
-  drawEffects();
+  for(const entity of entities)entity===player?drawPlayer(actor):drawMob(entity);
+  drawWeaponCombat(actor);
+  drawEffects(actor);
   drawMist();
   const fade=descent&&state==="descend"?1-descent.time/.36:touchUI&&stage===0?0:Math.max(0,1-scene/.48);
   if(fade>0){ctx.fillStyle=`rgba(9,7,13,${clamp(fade,0,1)})`;ctx.fillRect(camera.x,camera.y,W,H)}
