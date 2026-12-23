@@ -330,7 +330,7 @@ function cathedralInlay(p,level,x,y,r,opacity=1){
   ring(118,1,metal,reflection);
   p.restore();
 }
-function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
+function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
   function ellipse(x,y,rx,ry,fill,stroke,width=1){
     pen.beginPath();pen.ellipse(x,y,rx,ry,0,0,Math.PI*2);
     if(fill){pen.fillStyle=fill;pen.fill()}
@@ -388,6 +388,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
     switch(n.form){
       case "landing":
       case "nave":{
+        if(sculpted)break;
         const nave=n.form==="nave",half=nave?100:70;
         const axis=n.y,rad=nave?193:139;
         const cloth=pen.createLinearGradient(n.x-half,top,n.x+half,top);
@@ -553,6 +554,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
     pen.restore();
     // Soft bands of light are baked once. Obstacle shadows point away from the clerestory.
     pen.save();pen.globalCompositeOperation="lighter";
+    if(sculpted)pen.globalAlpha=.32;
     const rake=(n.flip>0?-.36:.36);
     pen.translate(n.x,top);pen.transform(1,0,rake,1,0,0);
     for(const d of [-2,-1,0,1,2]){

@@ -43,7 +43,7 @@ const FINAL_SENTINEL_WARNING=.55;
 const ARCHER_FRAME=[1083,77,353,402];
 const arenas = ["arena", "arena-2", "arena-3", "arena-4", "arena-5", "arena-6", "arena-7"];
 const art = {};
-const namedArt={bellstone:"bellstone.webp",hero:"hero-yellow.webp",openingSprites:"sprites-preview.webp",openingArena:"arena-preview.webp",sprites:"sprites.webp"};
+const namedArt={reliquary:"reliquary.webp",bellstone:"bellstone.webp",hero:"hero-yellow.webp",openingSprites:"sprites-preview.webp",openingArena:"arena-preview.webp",sprites:"sprites.webp"};
 function artUrl(source){return source;}
 function requestArt(name,priority="auto",retry=false){
   if(art[name]&&!retry){
@@ -1719,7 +1719,7 @@ function* paintEntrances(pen,map,color){
     yield;
   }
 }
-let terrainJob=null,sceneryStone=null;
+let terrainJob=null,sceneryStone=null,sceneryRelief=null;
 function invalidateScenery(){
   if(floor)floor.sceneryScale=0;
   terrainJob=null;sceneryRetryAt=0;
@@ -1857,6 +1857,118 @@ function cutAbyss(p,map,level){
   p.fillStyle=["#200e1644","#07265340","#112d2042","#46140867","#43516b31","#29164955","#3908195b"][level];
   p.fillRect(0,0,WORLD_W,WORLD_H);
 }
+// Nine independent 418px panels. Only the current floor's masks are retained.
+function reliefAtlas(){
+  const a=art.reliquary;
+  return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
+}
+let reliefLevel=-1;
+function reliefPanel(atlas,level,section){
+  if(level!==reliefLevel){
+    for(const key of ["seal","north","east","west","sill","incandescence"])scenicPlates.delete(key);
+    reliefLevel=level;
+  }
+  // Spread different fragments of the relief across the side chambers. Fade
+  // to the continuous stone underneath well before the next threshold.
+  const size=section==="seal"?414:272;
+  return scenicPlate(section,size,size,(p,w,h)=>{
+    const x=418*(level%3)+2,y=418*Math.floor(level/3)+2;
+    const [u,v,a,b]=section==="seal"?[0,0,414,414]:
+      section==="sill"?(level===0||level===1||level===4||level===6?[0,242,182,172]:[232,0,182,172]):
+      section==="north"?[12,0,390,205]:section==="east"?[224,95,190,319]:[0,110,190,304];
+
+    p.drawImage(atlas,x+u,y+v,a,b,0,0,w,h);
+    p.globalCompositeOperation="destination-in";
+    const edge=section==="seal"?.14:.26;
+    for(const vertical of [true,false]){
+      const fade=p.createLinearGradient(0,0,vertical?0:w,vertical?h:0);
+      for(const [s,c] of [[0,"#0000"],[edge*.43,"#0006"],[edge,"#000"],[1-edge,"#000"],[1-edge*.43,"#0006"],[1,"#0000"]])fade.addColorStop(s,c);
+      p.fillStyle=fade;p.fillRect(0,0,w,h);
+    }
+  });
+}
+function hasSeal(n){return n.form==="landing"||n.form==="nave"}
+function paintReliefs(p,atlas,level,map){
+  const seal=reliefPanel(atlas,level,"seal");
+  if(!seal)return false;
+  for(const n of map.nodes){
+    const w=(n.right-n.left)*TILE,h=(n.bottom-n.top)*TILE;
+    p.save();p.translate(n.x,n.y);
+    if(hasSeal(n)){
+      p.globalAlpha=n.form==="landing"?.98:.8;
+      p.drawImage(seal,-w/2,-h/2,w,h);
+      if(n.form==="nave"&&(level===3||level===6)){
+        const shade=p.createRadialGradient(0,0,64,0,0,w*.5);
+        shade.addColorStop(0,"#0c0716a0");shade.addColorStop(.63,"#0e091e76");shade.addColorStop(1,"#09082100");
+        p.fillStyle=shade;p.fillRect(-w/2,-h/2,w,h);
+      }
+    }else{
+      const strip=reliefPanel(atlas,level,["north","east","west"][n.number-2]);
+      if(strip){
+        p.scale(n.flip,1);p.globalAlpha=.82;
+        if(n.number===2)p.drawImage(strip,-w/2,-h/2,w,h*.78);
+        else p.drawImage(strip,n.number===3?-.21*w:-w/2,-h/2,w*.71,h);
+      }
+    }
+    p.restore();
+  }
+  // Continue the same physical material through both mouths of each bridge.
+  // This runs before the abyss cutout, so angled routes retain their silhouette.
+  const fascia=reliefPanel(atlas,level,"sill");
+  if(fascia)for(const gate of map.entrances){
+    p.save();p.translate(gate.x,gate.y);p.rotate(gate.a);p.scale(gate.sign,1);
+    p.rotate(Math.PI/2);p.globalAlpha=.68;
+    p.drawImage(fascia,-155,-134,310,276);
+    p.restore();
+  }
+  if(!smallMotion&&!slowMobile){
+    // Isolate the most reflective material once. No pixel readback or
+    // per-frame canvas filters, including for local/offline games.
+    scenicPlate("incandescence",188,188,(q,w,h)=>{
+      q.fillStyle="#000";q.fillRect(0,0,w,h);
+      q.drawImage(seal,0,0,w,h);
+      q.globalCompositeOperation="multiply";
+      for(let i=0;i<2;i++)q.drawImage(seal,0,0,w,h);
+    });
+  }
+  return true;
+}
+function animateRelief(n,t){
+  const light=scenicPlates.get("incandescence");
+  if(!light||reliefLevel!==stage||!sceneryRelief||!floor.sceneryScale||smallMotion||!hasSeal(n))return;
+  const w=(n.right-n.left)*TILE,h=(n.bottom-n.top)*TILE;
+  const beat=Math.sin(t*2.1+n.x*.01),hot=stage===3||stage===6;
+  ctx.save();ctx.translate(n.x,n.y);ctx.globalCompositeOperation="lighter";
+  ctx.globalAlpha=(n.form==="nave"?.43:1)*(hot?.31+.10*beat+.04*Math.sin(t*7):.19+.09*beat);
+  const wave=stage===1?Math.sin(t*2.6)*3:0;
+  ctx.drawImage(light,-w/2+wave,-h/2+wave*.55,w,h);
+  ctx.globalAlpha=1;
+  if(stage===0||stage===4){
+    // Raking glints along feathers or ice fractures.
+    const glints=stage===0?[[.28,.26],[.62,.38],[.77,.22],[.51,.62],[.39,.32]]:
+      [[.42,.42],[.66,.57],[.25,.69],[.57,.27],[.8,.37]];
+    for(let i=0;i<glints.length;i++){
+      const f=Math.max(0,Math.sin(t*1.54+i*2.51))**14;
+      if(f<.04)continue;
+      const x=(glints[i][0]-.5)*w,y=(glints[i][1]-.5)*h;
+      ctx.globalAlpha=f;glow(x,y,38,stage===0?"#ffab378a":"#9adaffac");
+      oval(x,y,12*f,.65,"#fff5decd");oval(x,y,.8,5*f,"#ffffffc5");
+    }
+  }else if(stage===2){
+    for(let i=0;i<9;i++){
+      const a=t*.23+i*2.4,x=Math.cos(a)*w*.36,y=Math.sin(a*2.5)*h*.37;
+      ctx.globalAlpha=.6+.36*Math.sin(t*1.9+i);
+      glow(x,y,19,"#23edca98");oval(x,y,1.5,1.5,"#b9fff1");
+    }
+  }else if(stage===5||stage===6){
+    // The corona and the orrery have different centres within the artwork.
+    const eclipse=stage===6,a=t*(eclipse?.44:.29);
+    const x=w*(eclipse?.18:.32)*Math.cos(a),y=h*((eclipse?-.167:-.084)+(eclipse?.18:.32)*Math.sin(a));
+    glow(x,y,eclipse?93:54,eclipse?"#ff3715b2":"#b778ffaa");
+    glow(x,y,17,eclipse?"#ffbc31ed":"#ffeaffeb");
+  }
+  ctx.restore();
+}
 function distantCity(atlas){
   // One perspective layer under the cached transparent stonework. Its camera
   // covers much less ground than the player, with no repeating skyline.
@@ -1867,7 +1979,14 @@ function distantCity(atlas){
   const flip=stage%2===1;
   ctx.save();ctx.translate(camera.x+(flip?W:0),camera.y);
   if(flip)ctx.scale(-1,1);
-  ctx.drawImage(atlas,4+(619-w)*(flip?1-tx:tx),631+(619-h)*ty,w,h,0,0,W,H);
+  if(sceneryRelief&&stage!==5){
+    const fire=stage===0||stage===3||stage===6;
+    const sw=414*W/span,sh=414*H/span;
+    const sx=(fire?420:838)+(414-sw)*(flip?1-tx:tx),sy=838+(414-sh)*ty;
+    ctx.drawImage(sceneryRelief,sx,sy,sw,sh,0,0,W,H);
+    ctx.fillStyle=["#1b0b226e","#04132f58","#09241f7d","#24091245","#1b346251","#29134364","#4e031661"][stage];
+    ctx.fillRect(0,0,W,H);
+  }else ctx.drawImage(atlas,4+(619-w)*(flip?1-tx:tx),631+(619-h)*ty,w,h,0,0,W,H);
   if(!slowMobile){
     const t=smallMotion?0:visualTime,lit=skylight[stage];
     const s=(stage===3||stage===6);
@@ -2049,7 +2168,7 @@ function* buildStoneEdges(p,a,map,level,banks){
   for(const bank of banks)stoneContact(p,level,bank);
 }
 
-function* paintMaze(map,level,img,density,stone){
+function* paintMaze(map,level,img,density,stone,relief){
   const width=WORLD_W*density,height=WORLD_H*density;
   if(scenery.width!==width)scenery.width=width;
   if(scenery.height!==height)scenery.height=height;
@@ -2059,6 +2178,8 @@ function* paintMaze(map,level,img,density,stone){
   paintLandscape(pen,map,level,img);
   if(stone)paveWorld(pen,stone,level);
   yield;
+  const sculpted=relief&&paintReliefs(pen,relief,level,map);
+  if(sculpted)yield;
   finishStone(pen,level,map,density);
   yield;
   const banks=landscapeBanks(map);
@@ -2067,15 +2188,16 @@ function* paintMaze(map,level,img,density,stone){
     paintBank(pen,level,banks[i]);
     if(touchUI&&i%7===6)yield;
   }
-  for(const node of map.nodes){paintRoomFeatures(pen,map,level,color,[node]);yield}
+  for(const node of map.nodes){paintRoomFeatures(pen,map,level,color,[node],sculpted);yield}
 
   yield* paintEntrances(pen,map,color);
   return !pen.isContextLost?.();
 }
 function advanceScenery(map,level,img,density){
-  const stone=masonryAtlas();
-  if(!terrainJob||terrainJob.map!==map||terrainJob.img!==img||terrainJob.density!==density||terrainJob.stone!==stone){
-    terrainJob={map,img,density,stone,steps:paintMaze(map,level,img,density,stone)};
+  const stone=masonryAtlas(),relief=reliefAtlas();
+  if(!terrainJob||terrainJob.map!==map||terrainJob.img!==img||terrainJob.density!==density||terrainJob.stone!==stone||terrainJob.relief!==relief){
+    terrainJob={map,img,density,stone,relief,steps:paintMaze(map,level,img,density,stone,relief)};
+
     map.sceneryScale=0;
   }
   const deadline=Date.now()+3;
@@ -2085,11 +2207,11 @@ function advanceScenery(map,level,img,density){
   }while(!result.done&&(!touchUI||slices<8&&Date.now()<deadline));
   if(!result.done)return;
   terrainJob=null;
-  if(result.value){map.sceneryImage=img;map.sceneryScale=density;sceneryStone=stone}
+  if(result.value){map.sceneryImage=img;map.sceneryScale=density;sceneryStone=stone;sceneryRelief=relief}
   else sceneryRetryAt=Date.now()+750;
 }
 function prepareScenery(map,level,img,density){
-  if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img&&sceneryStone===masonryAtlas())||Date.now()<sceneryRetryAt)return;
+  if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img&&sceneryStone===masonryAtlas()&&sceneryRelief===reliefAtlas())||Date.now()<sceneryRetryAt)return;
   try{
     advanceScenery(map,level,img,density);
   }catch{
@@ -2201,9 +2323,9 @@ function drawGlass(n,color,time){
     if(!touchUI)ctx.drawImage(fog,n.x-side*212-208,n.y+74+18*sway,446,167);
   }
   ctx.translate(x,y);ctx.transform(1,0,-side*.57,.72,0,0);
-  ctx.globalAlpha=.34+.035*sway;
+  ctx.globalAlpha=(sceneryRelief&&floor.sceneryScale?(hasSeal(n)?.035:.13):.34)+.025*sway;
   if(glass)ctx.drawImage(glass,-size*.5,-size*.5,size,size);
-  ctx.globalAlpha=.55+.045*sway;
+  ctx.globalAlpha=(sceneryRelief&&floor.sceneryScale&&n.form==="nave"?.31:.55)+.045*sway;
   if(rays)ctx.drawImage(rays,-116+6*sway,-520,278,657);
   if(!smallMotion){
     ctx.fillStyle="#fffddf";
@@ -2336,6 +2458,7 @@ function drawLight(){
   if(slowMobile)return;
   for(const n of floor.nodes){
     if(!inView(n.x,n.y,430))continue;
+    animateRelief(n,time);
     drawGlass(n,tintLight[stage],time);
     const y=n.top*TILE;
     for(const side of [-1,1]){
@@ -3522,7 +3645,7 @@ function drawChamber(){
     glow(x,y,140,color+(mosaic?"14":"24"));
     if(!mosaic){circle(x,y,size,color+"60",1.5);circle(x,y,size*.74,color+"52",1)}
     ctx.textAlign="center";ctx.font="700 25px Georgia";ctx.fillStyle=color+"ab";
-    ctx.fillText(chambers[node.kind].icon,x,y+8);
+    if(!sceneryRelief||!floor.sceneryScale||node.form!=="landing")ctx.fillText(chambers[node.kind].icon,x,y+8);
     if(node.cache&&node.done&&!node.claimed){glow(x,y,61,"#a1d2a051");circle(x,y,25,"#a1d2a0",2);ctx.fillStyle="#bce3ac";ctx.fillText("✚",x,y+8)}
   }
   if(!pulse)return;
@@ -3651,7 +3774,10 @@ function draw(){
   const actor=heroFrame(player);
   if(actor)castHeroOnStone(actor,lightTime);else castOnStone(player,lightTime);
   for(const e of foes){
-    if(inView(e.x,e.y,135))castOnStone(e,lightTime);
+    if(inView(e.x,e.y,135)){
+      if(sceneryRelief&&floor.sceneryScale&&!slowMobile)glow(e.x,e.y-e.r*1.1,e.r*3.3,"#08031391");
+      castOnStone(e,lightTime);
+    }
     if(e.boss)drawAscension(e,lightTime);
   }
   wetLight();
@@ -4330,6 +4456,7 @@ function enableStart(){
   $("start").dataset.ready="true";
   if(touchUI&&!hasStoredRun)requestArt(arenas[0],"low");
   requestArt("bellstone","low");
+  requestArt("reliquary","low");
 }
 if(ctx){
   syncTouchLayout();resize();syncSound();updateBest();
