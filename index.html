@@ -2649,7 +2649,7 @@ function begin(){
   $("pause").focus({preventScroll:true});$("pause").blur();
 }
 function home(){
-  state="home";guideFlight=null;resetInput();closeModal();$("game").hidden=true;$("home").hidden=false;
+  state="home";resetInput();closeModal();$("game").hidden=true;$("home").hidden=false;
   if(touchUI){
     canvas.width=canvas.height=scenery.width=scenery.height=1;
     if(floor){floor.sceneryImage=null;invalidateScenery()}
@@ -3957,56 +3957,95 @@ function masonryAtlas(){
   const a=art.bellstone;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-// World-aligned courses of quarried stone. Each source rectangle is a
-// single slab from the stone atlas; no room crops, reflections or crossfades.
-const quarry=[
-  [114,5,171,56],[294,6,146,61],[448,4,118,59],
-  [60,66,152,65],[220,74,187,61],[417,72,109,63],[534,68,88,61],
-  [5,140,156,64],[172,145,161,62],[342,146,201,75],
-  [86,218,173,70],[270,235,239,51],[523,219,99,65],
-  [32,298,191,56],[235,296,262,67],[507,295,115,65],
-  [5,368,159,68],[177,369,98,68],[286,376,147,62],[444,376,112,62],
-  [36,450,77,58],[123,450,228,63],[366,452,104,58],[484,450,136,63],
-  [6,530,162,62],[182,532,119,56],[314,521,137,68],[464,525,128,78]
+// Each theme now uses the stone, metal or ice from its own arena. Select only
+// the walkable material. The world-space period is the distance between halls;
+// its joins fall outside the rooms and continue across their thresholds.
+const floorSamples=[
+  [.272,.117,.728,.831], [.151,.212,.853,.865], [.185,.229,.826,.846],
+  [.145,.190,.859,.922], [.157,.212,.847,.884], [.172,.200,.826,.784],
+  [.181,.215,.808,.743]
 ];
-
-function* paveWorld(p,atlas,level,area,map){
-  const courses=[];pavingJoints.set(map,courses);
-  let seed=92747+level*1969;
-  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const color=["#77757f","#5486a1","#687e59","#8d6253","#95b4c8","#766896","#855868"][level];
-  const {left,top,right,bottom}=area;
-  p.fillStyle="#100f17";p.fillRect(left,top,right-left,bottom-top);
-  const unit=[49,56,47,45,60,54,51][level];
-  // Exclude the same face near its previous placement, including across rows.
-  const lastX=new Int32Array(quarry.length).fill(-900),lastY=new Int32Array(quarry.length).fill(-900);
-  for(let row=0,y=0;y<bottom;row++){
-    const h=Math.round(unit*(.8+.37*rnd()));
-    const joints=[];courses.push({y,h,joints});
-    for(let x=-Math.round(rnd()*107);x<WORLD_W;){
-      let k=Math.floor(rnd()*quarry.length);
-      for(let skip=0;skip<quarry.length&&y-lastY[k]<unit*2.9&&Math.abs(x-lastX[k])<388;skip++)k=(k+11)%quarry.length;
-      lastX[k]=x;lastY[k]=y;
-      const [u,v,a,b]=quarry[k],w=Math.round((.58*a+16)*(.9+.19*rnd()));
-      const tilt=rnd(),chip=1+rnd()**3*4;
-      if(x+w>left&&x<right&&y+h>top){
-        joints.push(x-.5);
-        const dx=Math.floor(a*.11*tilt),dy=Math.floor((1-tilt)*b*.11);
-        p.drawImage(atlas,u+dx,v+dy,a-dx,b-dy,x,y,w-.75,h-1.1);
-        p.fillStyle=tilt<.5?"#090d191b":"#fbf3dc05";p.fillRect(x,y,w-1,h-1);
-        // A grazing highlight breaks along the chipped upper edge.
-        p.fillStyle=tilt<.5?"#e6dfcf30":"#efddc94d";p.fillRect(x+chip,y,w-2*chip,.96);
-        p.fillStyle="#f4e4c11a";p.fillRect(x+w-2,y+chip,1,h-2*chip);
-        p.fillStyle="#100e1a72";p.fillRect(x,y+1,1.6,h-2);p.fillRect(x,y+h-2,w,1.5);
-        p.beginPath();p.moveTo(x,y);p.lineTo(x+chip*1.7,y);p.lineTo(x+chip,y+chip*.48);
-        p.lineTo(x,y+chip*1.24);p.fill();
-      }
-      x+=w;
+function* paveWorld(p,img,level,area,map){
+  const origin=map.nodes[0],w=17*TILE;
+  const h=(level>=1&&level<=4?7:14)*TILE;
+  const [l,t,r,b]=floorSamples[level],iw=img.naturalWidth,ih=img.naturalHeight;
+  const x0=origin.x-w*.5,y0=origin.y-h*.5;
+  p.fillStyle="#10111a";p.fillRect(area.left,area.top,area.right-area.left,area.bottom-area.top);
+  p.imageSmoothingEnabled=true;
+  const firstX=Math.floor((area.left-x0)/w),lastX=Math.floor((area.right-x0)/w);
+  for(let j=Math.floor((area.top-y0)/h);y0+j*h<area.bottom;j++){
+    for(let i=firstX;i<=lastX;i++){
+      const sx=i%2?-1:1,sy=j%2?-1:1;
+      p.save();p.translate(x0+(i+.5)*w,y0+(j+.5)*h);p.scale(sx,sy);
+      // The crop is reflected across a matching edge rather than reset at a door.
+      p.drawImage(img,l*iw,t*ih,(r-l)*iw,(b-t)*ih,-w/2-.5,-h/2-.5,w+1,h+1);
+      p.restore();
     }
-    y+=h;
-    if(touchUI&&row%12===11)yield;
+    if(touchUI)yield;
   }
-  p.save();p.globalCompositeOperation="overlay";p.fillStyle=color+"be";
+  cutCourses(p,level,area,origin);
+}
+// Fine broken joints give broad polished surfaces a sense of scale. Keep
+// the chisel marks out of the artwork that already contains cut stone.
+function cutCourses(p,level,area,origin){
+  if(!level||level===4)return;
+  const {left,top,right,bottom}=area;
+  const dx=[0,118,134,144,0,152,142][level],dy=[0,80,73,79,0,86,78][level];
+  const i0=Math.floor((left-origin.x)/dx)-1,j0=Math.floor((top-origin.y)/dy)-1;
+  p.save();
+  p.beginPath();
+  for(let j=j0;origin.y+j*dy<bottom;j++){
+    const y=origin.y+(j+.5)*dy,x0=origin.x+(j%2?dx*.5:0);
+    p.moveTo(left,y);p.lineTo(right,y);
+    for(let i=i0;x0+i*dx<right;i++){
+      const x=x0+i*dx;
+      p.moveTo(x,y);p.lineTo(x,y+dy);
+    }
+  }
+  p.strokeStyle="#090a133f";p.lineWidth=1.1;p.stroke();
+  p.beginPath();
+  for(let j=j0;origin.y+j*dy<bottom;j++){
+    const y=origin.y+(j+.5)*dy+1.1,x0=origin.x+(j%2?dx*.5:0);
+    for(let i=i0;x0+i*dx<right;i++){
+      const x=x0+i*dx;
+      p.moveTo(x+3,y);p.lineTo(x+dx*(.62+.28*Math.sin(i*13+j*2)),y);
+      p.moveTo(x-1,y+1);p.lineTo(x-1,y+dy*.45);
+    }
+  }
+  p.strokeStyle="#fff1d22c";p.lineWidth=.9;p.stroke();p.restore();
+}
+// Directional roughness reconstructed once for the whole floor. This is
+// a continuous surface in world coordinates rather than a per-room decal.
+function honedStone(q,w,h){
+  let seed=973;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const pix=q.createImageData(w,h),a=pix.data;
+  const noise=Float32Array.from({length:w*h},()=>rnd()-.5);
+  const read=(x,y)=>noise[(y&(h-1))*w+(x&(w-1))];
+  const height=(x,y,s)=>{
+    const i=Math.floor(x/s),j=Math.floor(y/s);
+    let u=x/s-i,v=y/s-j;
+    u=u*u*(3-2*u);v=v*v*(3-2*v);
+    const m=i*s,n=j*s;return (read(m,n)*(1-u)+read(m+s,n)*u)*(1-v)+(read(m,n+s)*(1-u)+read(m+s,n+s)*u)*v;
+  };
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=(y*w+x)*4;
+    const value=128+read(x,y)*43+height(x,y,4)*26+height(x,y,8)*18+height(x,y,2)*31;
+    a[k]=a[k+1]=a[k+2]=value;a[k+3]=255;
+  }
+  q.putImageData(pix,0,0);
+}
+function polishStone(p,area,level){
+  p.save();
+  const {left,top,right,bottom}=area;
+  const grain=scenicPlate("honed-stone",256,256,honedStone);
+  const pattern=grain&&p.createPattern(grain,"repeat");
+  if(pattern){
+    p.globalCompositeOperation="overlay";p.globalAlpha=.56;
+    p.fillStyle=pattern;p.fillRect(left,top,right-left,bottom-top);
+  }
+  p.globalAlpha=1;p.globalCompositeOperation="soft-light";
+  p.fillStyle=["#a1846e","#6b8194","#75816a","#8c6a53","#7896ac","#746a8b","#834a44"][level];
   p.fillRect(left,top,right-left,bottom-top);p.restore();
 }
 
@@ -4033,72 +4072,34 @@ function reliefAtlas(){
   const a=art.reliquary;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-let reliefLevel=-1,sealStone=null;
+let reliefLevel=-1;
 function hasSeal(n){return n.form==="landing"||n.form==="nave"}
 function paintReliefs(p,atlas,level,map){
-  const sourceStone=masonryAtlas();
-  if(reliefLevel!==level||sealStone!==sourceStone){
-    scenicPlates.delete("seal");reliefLevel=level;sealStone=sourceStone;
+  if(reliefLevel!==level){
+    scenicPlates.delete("seal");reliefLevel=level;
   }
-  // One recessed carving at each end of the expedition. Keep the image
-  // within the native resolution; the metal and the shadow are geometric.
-  const seal=scenicPlate("seal",544,544,(q,w,h)=>{
+  // Transfer the highlights into the paving itself. The dark values and
+  // joints of the material remain continuous, including through the wings.
+  const seal=scenicPlate("seal",414,414,(q,w,h)=>{
     const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
-    q.translate(272,272);
-    const dark="#0a0a12",metal=["#bc8c50","#74a9b6","#998755","#a26638","#99aabf","#bc99a7","#b36c49"][level];
-    const brass=q.createLinearGradient(-146,-157,152,164);
-    ["#48322b",metal,"#fce9bc","#73533c","#33262a",metal,"#d1b589","#382831"].forEach((c,i)=>brass.addColorStop(i/7,c));
-    const disk=(r,ink,dy=0)=>{
-      q.beginPath();q.arc(0,dy,r,0,TAU);q.fillStyle=ink;q.fill();
-    };
-    const seat=q.createRadialGradient(-3,5,223,-3,5,262);
-    seat.addColorStop(0,"#060611f2");seat.addColorStop(.53,"#0808139a");seat.addColorStop(1,"#08071500");
-    disk(260,seat);
-    disk(249,"#110f15");disk(246,"#322c2c");
-    // Cut the socket from the same blocks as the paving. The masonry
-    // bears the light, and the image sits below its inner bevel.
-    const stone=masonryAtlas();
-    for(let i=0;i<20;i++){
-      const a=i*TAU/20,b=(i+1)*TAU/20-.006;
-      q.beginPath();q.arc(0,0,246,a,b);q.arc(0,0,204,b,a,true);q.closePath();
-      q.fillStyle="#504a44";q.fill();
-      if(stone){
-        q.save();q.clip();q.rotate((a+b)/2+PI*.5);
-        const [sx,sy,sw,sh]=quarry[(i*11+level)%quarry.length];
-        q.drawImage(stone,sx,sy,sw,sh,-41,-247,82,48);
-        q.restore();
-      }
-      q.strokeStyle="#0c0910ed";q.lineWidth=1.7;q.stroke();
-      // The bevel is lit from the window, with a narrow shadow inside the socket.
-      const face=.5+.5*Math.cos((a+b)*.5+PI*.29);
-      q.beginPath();q.arc(0,0,245,a+.004,b-.004);
-      q.strokeStyle="rgba(248,231,191,"+(.08+.53*face)+")";q.lineWidth=2.4;q.stroke();
-      q.beginPath();q.arc(0,0,215,a+.004,b-.004);
-      q.strokeStyle="rgba(2,3,10,"+(.17+.41*face)+")";q.lineWidth=5;q.stroke();
-      if(i%5===0){
-        q.save();q.rotate(a);
-        q.beginPath();q.moveTo(207,0);q.lineTo(217,-8);q.lineTo(237,-6);q.lineTo(247,0);
-        q.lineTo(237,6);q.lineTo(217,8);q.closePath();
-        q.strokeStyle=dark;q.lineWidth=4;q.stroke();
-        q.fillStyle=brass;q.fill();q.strokeStyle=metal;q.lineWidth=1.1;q.stroke();
-        q.fillStyle="#20171a";q.beginPath();q.arc(227,0,4,0,TAU);q.fill();
-        q.fillStyle="#f5d695";q.beginPath();q.arc(227,-1,2,0,TAU);q.fill();q.restore();
-      }
-    }
-
-    disk(212,dark);disk(209,brass);disk(206,"#352423");disk(201,dark);
-
-    q.save();q.beginPath();q.arc(0,0,197,0,TAU);q.clip();
-    q.drawImage(atlas,u,v,414,414,-204,-204,408,408);
-    const bevel=q.createRadialGradient(4,-6,121,4,-6,205);
-    bevel.addColorStop(0,"#0b101c2d");bevel.addColorStop(.64,"#0a0c184f");bevel.addColorStop(.96,"#070711c5");bevel.addColorStop(1,"#04040bf4");
-    disk(207,bevel);q.restore();
+    q.drawImage(atlas,u,v,414,414,0,0,w,h);
+    q.globalCompositeOperation="multiply";
+    q.globalAlpha=.72;q.drawImage(atlas,u,v,414,414,0,0,w,h);
+    q.globalAlpha=1;
+    const fade=q.createRadialGradient(207,207,70,207,207,207);
+    fade.addColorStop(0,"#000");fade.addColorStop(.6,"#000e");fade.addColorStop(.84,"#0009");fade.addColorStop(1,"#0000");
+    q.globalCompositeOperation="destination-in";q.fillStyle=fade;q.fillRect(0,0,w,h);
   });
   if(!seal)return false;
   for(const n of map.nodes)if(hasSeal(n)){
-    const d=n.form==="landing"?422:472;
-    p.save();p.globalAlpha=n.form==="nave"?.84:1;
-    p.drawImage(seal,n.x-d*.5,n.y-d*.445,d,d*.89);p.restore();
+    const d=n.form==="landing"?413:452;
+    p.save();p.translate(n.x,n.y);p.scale(1,.89);
+    const opacity=n.form==="landing"?.95:.48;
+    p.globalAlpha=opacity*.63;
+    p.globalCompositeOperation="overlay";p.drawImage(seal,-d/2,-d/2,d,d);
+    p.globalAlpha=opacity*[.78,.68,.81,.73,.55,.78,.76][level];
+    p.globalCompositeOperation="lighter";p.drawImage(seal,-d/2,-d/2,d,d);
+    p.restore();
   }
   return true;
 }
@@ -4168,14 +4169,21 @@ function distantCity(atlas){
   const flip=stage%2===1;
   ctx.save();ctx.translate(camera.x+(flip?W:0),camera.y);
   if(flip)ctx.scale(-1,1);
-  if(sceneryRelief&&stage!==5){
+  if(sceneryRelief&&stage!==5&&stage!==0){
     const fire=stage===0||stage===3||stage===6;
     const sw=364*W/span,sh=364*H/span;
     const sx=(fire?445:863)+(364-sw)*(flip?1-tx:tx),sy=863+(364-sh)*ty;
     ctx.drawImage(sceneryRelief,sx,sy,sw,sh,0,0,W,H);
     ctx.fillStyle=["#1b0b226e","#04132f58","#09241f7d","#24091245","#1b346251","#29134364","#4e031661"][stage];
     ctx.fillRect(0,0,W,H);
-  }else ctx.drawImage(atlas,4+(619-w)*(flip?1-tx:tx),631+(619-h)*ty,w,h,0,0,W,H);
+  }else{
+    const amber=stage===0&&scenicPlate("sunset-city",619,619,(p,w,h)=>{
+      p.drawImage(atlas,4,631,w,h,0,0,w,h);
+      p.globalCompositeOperation="color";p.fillStyle="#78523b";p.fillRect(0,0,w,h);
+    });
+    ctx.drawImage(amber||atlas,(amber?0:4)+(619-w)*(flip?1-tx:tx),(amber?0:631)+(619-h)*ty,w,h,0,0,W,H);
+
+  }
   if(!slowMobile){
     ctx.save();ctx.globalCompositeOperation="lighter";
     const lit=skylight[stage],fire=stage===0||stage===3||stage===6;
@@ -4205,7 +4213,82 @@ function distantCity(atlas){
   ctx.fillStyle=["#190c163b","#07265336","#112d2033","#46140855","#43516b31","#29164955","#3908194f"][stage];
   ctx.fillRect(camera.x,camera.y,W,H);
 }
-function retainingWall(p,a,level,bank,facade){
+// Cut the upper architecture from the same scene as its paving. The sill
+// is shared by the wall and its reflection, even on short staggered spans.
+const wallSample=[
+  [.334,0,.665,.108],[.353,0,.651,.218],[.332,0,.735,.21],
+  [.292,0,.708,.194],[.324,0,.669,.205],[.244,0,.762,.161],[.235,0,.761,.173]
+];
+function galleryWall(img,level){
+  if(!img||img.naturalWidth<950)return null;
+  if(arcSource!==img||arcFloor!==level){
+    for(const key of ["clerestory-front","clerestory-return"])scenicPlates.delete(key);
+    arcSource=img;arcFloor=level;
+  }
+  const [x0,y0,x1,y1]=wallSample[level];
+  const panel=scenicPlate("clerestory-front",480,208,(q,w,h)=>{
+    q.drawImage(img,img.naturalWidth*x0,img.naturalHeight*y0,img.naturalWidth*(x1-x0),img.naturalHeight*(y1-y0),0,0,w,h);
+    const occlusion=q.createLinearGradient(0,0,0,h);
+    occlusion.addColorStop(0,"#04050d9e");occlusion.addColorStop(.32,"#03041100");
+    occlusion.addColorStop(.79,"#09051600");occlusion.addColorStop(1,"#070811cd");
+    q.fillStyle=occlusion;q.fillRect(0,0,w,h);
+    if(level===0){
+      // Recessed amber lancets in the gatehouse, with the ledge in front.
+      for(const dx of [-1,0,1]){
+        q.save();q.translate(240+dx*55,190);
+        const rise=dx===0?172:135;
+        q.beginPath();q.moveTo(-24,0);q.lineTo(-24,47-rise);
+        q.quadraticCurveTo(-24,18-rise,0,-rise);
+        q.quadraticCurveTo(24,18-rise,24,47-rise);q.lineTo(24,0);q.closePath();
+        q.strokeStyle="#0d0a10";q.lineWidth=12;q.stroke();
+        q.strokeStyle="#94724a";q.lineWidth=3;q.stroke();
+        const g=q.createLinearGradient(0,-rise,0,0);
+        g.addColorStop(0,"#521a19");g.addColorStop(.48,"#ea7922");
+        g.addColorStop(.7,"#ffe498");g.addColorStop(1,"#69232a");
+        q.fillStyle=g;q.fill();q.clip();
+        q.strokeStyle="#25141ad9";q.lineWidth=3.5;
+        q.beginPath();
+        for(const side of [-1,1]){
+          q.moveTo(0,0);q.lineTo(0,68-rise);q.quadraticCurveTo(0,50-rise,side*12,39-rise);
+          q.quadraticCurveTo(side*23,49-rise,side*24,68-rise);
+        }
+        for(let y=-rise+74;y<0;y+=40){
+          q.moveTo(-24,y);q.lineTo(0,y+7);q.lineTo(24,y);
+        }
+        q.moveTo(10,25-rise);q.arc(0,25-rise,10,0,TAU);
+        q.stroke();q.restore();
+      }
+      const g=q.createRadialGradient(240,128,3,240,128,134);
+      g.addColorStop(0,"#ffae546f");g.addColorStop(1,"#ff961e00");
+      q.fillStyle=g;q.fillRect(105,0,270,h);
+    }
+
+  });
+  if(!panel)return null;
+  const mirror=scenicPlate("clerestory-return",384,136,(q,w,h)=>{
+    for(let i=0;i<h;i+=2){
+      const dx=(Math.sin(i*2.19)+Math.sin(i*.41))*(1+i*.023);
+      q.drawImage(panel,0,205-i*1.5,480,3,dx,i,w,2);
+    }
+    const fade=q.createLinearGradient(0,0,0,h);
+    fade.addColorStop(0,"#fff");fade.addColorStop(.32,"#fffa");fade.addColorStop(1,"#fff0");
+    q.globalCompositeOperation="destination-in";q.fillStyle=fade;q.fillRect(0,0,w,h);
+  });
+  return {panel,mirror};
+}
+let arcSource=null,arcFloor=-1;
+function reflectedArches(p,wall,banks,level){
+  if(!wall?.mirror)return;
+  p.save();p.globalCompositeOperation="screen";
+  p.globalAlpha=[.57,.72,.31,.51,.54,.39,.48][level];
+  for(const b of banks){
+    if(b.side!==0||b.len<156)continue;
+    const count=Math.ceil(b.len/388),w=b.len/count;
+    for(let i=0;i<count;i++)p.drawImage(wall.mirror,b.x+w*i,b.y,w,Math.min(171,w*.61));
+  }
+  p.restore();
+}
+function retainingWall(p,a,level,bank,facade,wall){
   const {side,x,y,len}=bank,c=spiritColors[level],rear=side===0,front=side===2;
   p.save();
   if(front||rear){
@@ -4223,7 +4306,10 @@ function retainingWall(p,a,level,bank,facade){
       const shade=p.createLinearGradient(0,y-rise-50,0,y);
       shade.addColorStop(0,"#08091300");shade.addColorStop(.36,"#070711cc");shade.addColorStop(1,"#0a0810");
       p.fillStyle=shade;p.fillRect(start-3,y-rise-50,len+6,rise+50);
-      for(let i=0;i<bays;i++){
+      if(wall&&len>=156){
+        const count=Math.ceil(len/388),span=len/count;
+        for(let i=0;i<count;i++)p.drawImage(wall.panel,start+i*span-.5,y-rise,span+1,rise);
+      }else for(let i=0;i<bays;i++){
         const px=start+i*w;
         p.drawImage(a,664+183*(i%3),54,183,375,px-.5,y-rise,w+1,rise);
         const lamp=px+w*.53,cy=y-rise*.37;
@@ -4433,7 +4519,7 @@ function outworks(p,banks){
     }
   }
 }
-function* buildStoneEdges(p,a,map,level,banks){
+function* buildStoneEdges(p,a,map,level,banks,wall){
   const facade=scenicPlate("vault-bay",154,404,(q,w,h)=>{
     q.drawImage(a,665,47,183,571,0,0,w,h);
     const shadow=q.createLinearGradient(0,0,0,h);
@@ -4444,7 +4530,7 @@ function* buildStoneEdges(p,a,map,level,banks){
     q.globalCompositeOperation="destination-in";q.fillStyle=veil;q.fillRect(0,0,w,h);
   });
   p.save();cutAbyss(p,map,level);
-  for(const bank of banks)retainingWall(p,a,level,bank,facade);
+  for(const bank of banks)retainingWall(p,a,level,bank,facade,wall);
   for(const bank of banks)coping(p,a,level,bank);
   capCorners(p,banks,level);
   outworks(p,banks);
@@ -4501,16 +4587,21 @@ function* paintMaze(map,level,img,density,stone,relief){
   if(!pen||pen.isContextLost?.())return false;
   sceneryLeft=area.left;sceneryTop=area.top;
   pen.setTransform(density,0,0,density,-area.left*density,-area.top*density);
-  if(stone)yield* paveWorld(pen,stone,level,area,map);
+  const material=img?.naturalWidth>=950?img:null;
+  if(stone&&material)yield* paveWorld(pen,material,level,area,map);
   else paintLandscape(pen,map,level,img);
   yield;
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
   if(sculpted)yield;
+  const banks=landscapeBanks(map);
+  const wall=stone&&galleryWall(material,level);
+  if(material&&stone)polishStone(pen,area,level);
+  yield;
+  reflectedArches(pen,wall,banks,level);
   finishStone(pen,level,map);
   yield;
+  if(stone)yield* buildStoneEdges(pen,stone,map,level,banks,wall);
 
-  const banks=landscapeBanks(map);
-  if(stone)yield* buildStoneEdges(pen,stone,map,level,banks);
   else for(let i=0;i<banks.length;i++){
     paintBank(pen,level,banks[i]);
     if(touchUI&&i%7===6)yield;
@@ -5917,187 +6008,7 @@ function drawEffects(actor){
   ctx.globalAlpha=1;
 }
 
-// Visual wayfinding is transient. Neither the stone joints nor a flight
-// belongs in a saved run or in the enemy pathfinding field.
-const pavingJoints=new WeakMap();
-let guideFlight=null;
-function guideRoute(map,room){
-  const origin=tileAt(room.x,room.y),steps=mapDistances(map,origin);
-  let goal=null,best=Infinity;
-  for(const other of map.nodes){
-    if(other.done)continue;
-    const d=steps[tileAt(other.x,other.y)];
-    if(d>=0&&d<best){best=d;goal=other}
-  }
-  if(!goal)return null;
-  // Backtrack the shortest open route to its first crossing. Picking by
-  // compass direction alone would sometimes point at a sealed shortcut.
-  const inside=k=>k%MAZE_COLS>=room.left&&k%MAZE_COLS<room.right&&
-    k>=room.top*MAZE_COLS&&k<room.bottom*MAZE_COLS;
-  let k=tileAt(goal.x,goal.y),gate;
-  const back=k=>[k-1,k+1,k-MAZE_COLS,k+MAZE_COLS].find(v=>steps[v]===steps[k]-1);
-  while(k!==origin){
-    const next=back(k);
-    if(next===undefined)return null;
-    // A doorway may have cut through a former corner. Such floor tiles
-    // have no room owner, so use the architectural boundary instead.
-    if(inside(next)&&!inside(k)){
-      const x=(next%MAZE_COLS+.5)*TILE,y=(Math.floor(next/MAZE_COLS)+.5)*TILE;
-      gate=map.entrances.find(e=>e.a===0?
-        k-next===e.sign&&e.x===x+e.sign*TILE/2&&Math.abs(e.y-room.y)<=2*TILE:
-        k-next===e.sign*MAZE_COLS&&e.y===y+e.sign*TILE/2&&Math.abs(e.x-room.x)<=2*TILE);
-    }
-    k=next;
-  }
-  if(!gate)return null;
-  const reverse=[{x:gate.x,y:gate.y}];
-  k=tileAt(gate.x-(gate.a===0?gate.sign*TILE/2:0),gate.y-(gate.a===0?0:gate.sign*TILE/2));
-  if(steps[k]<0)return null;
-  while(k!==origin){
-    reverse.push({x:(k%MAZE_COLS+.5)*TILE,y:(Math.floor(k/MAZE_COLS)+.5)*TILE});
-    k=back(k);
-    if(k===undefined)return null;
-  }
-  const points=[{x:room.x,y:room.y,d:0}];
-  let total=0;
-  // Long flights across clear flagstones, with turns only at solid obstacles.
-  for(let i=reverse.length-1;i>0;){
-    const a=points[points.length-1];
-    let j=0;
-    while(j<i-1&&!floorSight(map,a,reverse[j]))j++;
-    const b=reverse[j];
-    total+=Math.hypot(b.x-a.x,b.y-a.y);
-    points.push({x:b.x,y:b.y,d:total});i=j;
-  }
-  return {points,total,gate,goal};
-}
 
-function traceJoints(room,x,y,amount){
-  const rows=pavingJoints.get(floor);
-  if(!rows||!sceneryStone||!floor.sceneryScale||slowMobile)return;
-  const r=76;
-  const mask=ctx.createRadialGradient(x,y,3,x,y,r);
-  mask.addColorStop(0,"#fff4ae");mask.addColorStop(.52,"#ffab39b5");mask.addColorStop(1,"#ed851800");
-  ctx.save();ctx.globalAlpha=amount;ctx.beginPath();
-  // Exclude the bronze socket and the room's cut-outs from the light.
-  ctx.rect(room.left*TILE,room.top*TILE,(room.right-room.left)*TILE,(room.bottom-room.top)*TILE);
-  if(hasSeal(room)&&sceneryRelief){
-    const a=(room.form==="landing"?422:472)*.456;
-    ctx.moveTo(room.x+a,room.y);ctx.ellipse(room.x,room.y,a,a*.89,0,0,TAU);
-  }
-  ctx.clip("evenodd");ctx.beginPath();
-  for(const row of rows){
-    if(y+r<row.y||y-r>row.y+row.h)continue;
-    const v=row.y-.5;
-    const first=Math.floor((x-r)/TILE),last=Math.floor((x+r)/TILE);
-    for(let i=first;i<=last;i++){
-      if(floor.owners[tileAt((i+.5)*TILE,v)]!==room.number)continue;
-      ctx.moveTo(i*TILE,v);ctx.lineTo((i+1)*TILE,v);
-    }
-    for(const u of row.joints){
-      if(Math.abs(u-x)>r)continue;
-      const a=Math.floor(v/TILE),b=Math.floor((v+row.h)/TILE);
-      for(let i=a;i<=b;i++)if(floor.owners[tileAt(u,(i+.5)*TILE)]===room.number){
-        ctx.moveTo(u,Math.max(v,i*TILE));ctx.lineTo(u,Math.min(v+row.h,(i+1)*TILE));
-      }
-    }
-  }
-  ctx.lineWidth=3.6;ctx.strokeStyle=mask;ctx.globalAlpha=amount*.25;ctx.stroke();
-  ctx.lineWidth=1.15;ctx.globalAlpha=amount;ctx.stroke();ctx.restore();
-}
-// Beating, folding primaries and two swept tail feathers. The bird always
-// faces out of the room while hovering over the lit threshold.
-function cinderBird(x,y,heading,t,moving){
-  const beat=smallMotion?.7:Math.sin(t*(moving?19:13)),fold=(beat+1)*.5;
-  ctx.save();ctx.translate(x,y);ctx.rotate(heading);ctx.scale(1.24,1.24);
-  glow(0,0,39,"#ffae4285");
-  ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-14,-3);ctx.lineTo(-25,0);ctx.lineTo(-14,3);
-  ctx.closePath();ctx.fillStyle="#ffb441b8";ctx.fill();
-  for(const side of [-1,1]){
-    ctx.save();ctx.scale(1,side);ctx.rotate(.12-.32*fold);
-    const span=11+fold*13;
-    ctx.beginPath();ctx.moveTo(6,0);ctx.quadraticCurveTo(8,span*.56,-5+5*fold,span);
-    ctx.quadraticCurveTo(-5,span*.77,-11,span*.72);
-    ctx.lineTo(-7,span*.57);ctx.lineTo(-14,span*.43);
-    ctx.quadraticCurveTo(-8,span*.14,-7,0);ctx.closePath();
-    ctx.fillStyle="#ffbd52";ctx.fill();ctx.strokeStyle="#fff3a4";ctx.lineWidth=.85;ctx.stroke();
-    ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(2,span*.63);ctx.lineTo(-6,1);
-    ctx.fillStyle="#fff6be";ctx.fill();ctx.restore();
-  }
-  oval(0,0,10,3.2,"#fff7cf");oval(7,0,3.7,3.5,"#ffffe1");
-  ctx.beginPath();ctx.moveTo(8,-2);ctx.lineTo(15,0);ctx.lineTo(8,2);ctx.fillStyle="#ffe296";ctx.fill();
-  ctx.restore();
-}
-function drawGuide(){
-  const room=chamber;
-  if(!room?.done||floor.cleared>=floor.nodes.length||floor.bossDoor?.locked||foes.length||spawns.length){
-    guideFlight=null;return;
-  }
-  if(!guideFlight||guideFlight.room!==room||guideFlight.map!==floor||guideFlight.count!==floor.cleared||guideFlight.safe!==floor.safe){
-    guideFlight={map:floor,room,count:floor.cleared,safe:floor.safe,at:scene,route:guideRoute(floor,room)};
-  }
-  const route=guideFlight.route;
-  if(!route)return;
-  const {points,total,gate}=route,age=Math.max(0,scene-guideFlight.at);
-  const duration=clamp(total/172,1.65,2.8);
-  const t=smallMotion?0:age;
-  const progress=smallMotion?1:clamp((age-.12)/duration,0,1);
-  const distance=total*progress*progress*(3-2*progress);
-  let i=1;
-  while(i<points.length-1&&distance>points[i].d)i++;
-  const a=points[i-1],b=points[i],f=(distance-a.d)/Math.max(1,b.d-a.d);
-  const x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f;
-  const heading=progress<.98?Math.atan2(b.y-a.y,b.x-a.x):gate.a+(gate.sign<0?PI:0);
-  const light=smallMotion?1:clamp(age*4,0,1);
-  const arrive=clamp((progress-.68)/.32,0,1);
-  ctx.save();ctx.globalCompositeOperation="lighter";
-  if(progress<1)traceJoints(room,x,y,light);
-  if(arrive){
-    ctx.save();ctx.translate(gate.x,gate.y);ctx.rotate(gate.a);
-    const pulse=.72+.15*Math.cos(t*2.7);
-    ctx.globalAlpha=arrive*pulse;
-    glow(0,0,110,"#ffa32c68");
-    for(const side of [-1,1]){
-      const start=side*18,end=side*123;
-      const rim=ctx.createLinearGradient(0,start,0,end);
-      rim.addColorStop(0,"#ffed99");rim.addColorStop(.72,"#ffae4c88");rim.addColorStop(1,"#ffaf2400");
-      ctx.fillStyle=rim;ctx.fillRect(-6,start,2,end-start);ctx.fillRect(5,start,2,end-start);
-    }
-    ctx.restore();
-  }
-  const lift=21+Math.sin(t*3.6)*4+Math.sin(progress*PI)*12;
-  // On compact landscape screens a door can lie above the camera.
-  // Keep its guide below the HUD until the real sill comes into view.
-  const bx=clamp(x,camera.x+42,camera.x+W-42);
-  const by=clamp(y-lift,camera.y+(touchUI?138:110),camera.y+H-(touchUI?118:99));
-  ctx.globalAlpha=light;
-  glow(bx,by+9,51,"#ffc95657");
-  if(hasSeal(room)&&sceneryRelief&&progress<1&&!slowMobile){
-    const spot=Math.atan2(gate.y-room.y,gate.x-room.x);
-    const power=Math.sin(progress*PI);
-    ctx.save();ctx.translate(room.x,room.y);ctx.scale(1,.89);
-    ctx.globalAlpha=power*.8;ctx.lineCap="round";
-    const radius=(room.form==="landing"?422:472)*.382;
-    for(const side of [-1,1]){
-      const angle=spot+side*(1-progress)*PI;
-      ctx.beginPath();ctx.arc(0,0,radius,angle-.26,angle+.26);
-      ctx.strokeStyle="#f9ba4764";ctx.lineWidth=6;ctx.stroke();
-      ctx.lineWidth=1.8;ctx.strokeStyle="#fff0aa";ctx.stroke();
-      glow(Math.cos(angle)*radius,Math.sin(angle)*radius,27,"#ffb73ac2");
-    }
-    ctx.restore();
-  }
-  if(!smallMotion&&!slowMobile)for(let j=0;j<10;j++){
-    const u=(t*.94+j*.618)%1,r=12+u*(progress<1?72:26);
-    ctx.globalAlpha=light*(1-u)*.9;
-    oval(bx-Math.cos(heading)*r+Math.sin(t*3+j*8)*u*14,by-Math.sin(heading)*r+u*(j%2?21:-10),1.5-u,.93,"#ffe096");
-  }
-  ctx.globalAlpha=light*(arrive?.88:1);
-  ctx.globalCompositeOperation="source-over";
-  glow(bx,by,30,"#482206b3");
-  cinderBird(bx,by,heading,t,progress<1);
-  ctx.restore();
-}
 function drawChamber(){
   for(const node of floor.nodes){
     const {x,y}=node;
@@ -6244,7 +6155,6 @@ function draw(){
     if(e.boss)drawAscension(e,lightTime);
   }
   wetLight();
-  drawGuide();
   drawChamber();
   procession();
   drawThresholds();
