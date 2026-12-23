@@ -3986,6 +3986,101 @@ function reliefAtlas(){
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
 let reliefLevel=-1;
+// Carve the material in atlas coordinates once per floor. The difference of
+// two offset samples gives signed relief in a neutral-grey overlay, without
+// reading back pixels (also works on an offline, origin-tainted canvas).
+function chiselSurface(p,atlas,u,v,sw,sh,size,level,seal){
+  const normal=scenicPlate("stone-normal",414,414,()=>{});
+  const q=normal?.getContext("2d");
+  if(q&&!q.isContextLost?.()){
+    q.save();
+    q.drawImage(atlas,u,v,sw,sh,0,0,size,size);
+    q.globalCompositeOperation="difference";q.fillStyle="white";q.fillRect(0,0,size,size);
+    q.globalCompositeOperation="source-over";q.globalAlpha=.5;
+    q.drawImage(atlas,u,v,sw,sh,1.4,-1.9,size,size);
+    q.restore();
+    p.save();p.globalCompositeOperation="overlay";p.globalAlpha=seal?.83:.64;
+    p.drawImage(normal,2,2,size-4,size-4,2,2,size-4,size-4);p.restore();
+  }
+  if(!seal)return;
+  // Each voussoir gets its own chipped joints, lip, contact shadow and tilt.
+  // Work in material space so neither the seams nor the chips swim with the view.
+  let seed=72951+level*331;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const wild=level===2||level===3||level===4;
+  p.save();p.translate(207,207);p.lineJoin="round";p.lineCap="round";
+  const r0=[116,110,93,77,126,108,122][level],r1=wild?166:171;
+  const rings=[r0,r1,242],segments=[wild?12:16,wild?17:22];
+  const outline=(r,a)=>r+(wild?6:1.1)*(Math.sin(a*5+level+r)+.38*Math.sin(17*a+r));
+  const point=(r,a)=>[Math.cos(a)*r,Math.sin(a)*r];
+  for(let row=0;row<2;row++){
+    const count=segments[row],step=TAU/count,delta=.11*level+row*.17;
+    const edges=Array.from({length:count},(_,i)=>delta+step*(i+(rnd()-.5)*(wild?.54:.21)));
+    edges.push(edges[0]+TAU);
+    for(let i=0;i<count;i++){
+      const a=edges[i],b=edges[i+1];
+      const near=rings[row],far=rings[row+1],lift=.6+1.5*rnd();
+      const points=[];
+      for(const s of [0,1]){
+        const r=s?far:near;
+        for(let j=0;j<=8;j++){
+          const t=j/8,angle=a+(b-a)*(s?1-t:t);
+          const chip=rnd()<.11?rnd()*3:rnd()*.68;
+          points.push(point(outline(r,angle)+(s?-1:1)*(.28+chip),angle));
+        }
+        const angle=s?a:b;
+        for(let j=1;j<6;j++){
+          const t=s?1-j/6:j/6,r=near+(far-near)*t;
+          points.push(point(r,angle+(s?1:-1)*(.35+rnd()**3*(wild?4:1.9))/r));
+        }
+      }
+      const trace=()=>{
+        p.beginPath();p.moveTo(...points[0]);
+        for(let j=1;j<points.length;j++)p.lineTo(...points[j]);
+        p.closePath();
+      };
+      // Under a lifted fragment the recess is darker and offset downhill.
+      if(lift>1.55){
+        p.save();p.translate(-1.7,2.5);trace();p.strokeStyle="#08050e92";p.lineWidth=2.8;p.stroke();p.restore();
+      }
+      trace();
+      p.fillStyle=lift>1.38?"#fff3cd0b":"#07051425";p.fill();
+      p.strokeStyle="#07031142";p.lineWidth=3.3;p.stroke();
+      p.strokeStyle="#04020bb0";p.lineWidth=1.03;p.stroke();
+      p.save();p.clip();
+      p.translate(-lift*.75,lift);
+      trace();
+      p.lineWidth=lift*.93;p.strokeStyle="#080413ad";p.stroke();
+      p.translate(lift*1.5,-lift*2);
+      trace();p.strokeStyle=skylight[level]+(wild?"49":"74");p.lineWidth=.96;p.stroke();
+      p.restore();
+      if(!wild&&row===0){
+        // Short tarnished edges stop at the broken ends of each slab.
+        const r=far-2.3;
+        const flute=(dy,width,ink)=>{
+          p.beginPath();p.arc(0,dy,r,a+.013,b-.016);
+          p.strokeStyle=ink;p.lineWidth=width;p.stroke();
+        };
+        flute(2.9,4.1,"#07030db0");
+        flute(0,2.9,bankTones[level]+"cf");
+        flute(-.8,.94,skylight[level]+(i%3?"ad":"68"));
+        const k=a+.026,px=Math.cos(k)*(r-4),py=Math.sin(k)*(r-4);
+        p.fillStyle="#06030dcf";p.beginPath();p.arc(px,py,1.8,0,TAU);p.fill();
+        p.fillStyle=skylight[level]+"cc";p.beginPath();p.arc(px+.33,py-.5,.96,0,TAU);p.fill();
+      }
+      if(row===0&&i%3===1){
+        let r=near+1,angle=a;
+        p.beginPath();p.moveTo(...point(r,angle));
+        for(let j=0;j<7;j++){
+          r-=rnd()*5+1;angle+=(rnd()-.5)*.085;
+          p.lineTo(...point(r,angle));
+        }
+        p.lineWidth=.83;p.strokeStyle="#090512ad";p.stroke();
+      }
+    }
+  }
+  p.restore();
+}
 function reliefPanel(atlas,level,section){
   if(level!==reliefLevel){
     for(const key of ["seal","north","east","west","sill","incandescence"])scenicPlates.delete(key);
@@ -4001,6 +4096,7 @@ function reliefPanel(atlas,level,section){
       section==="north"?[12,0,390,205]:section==="east"?[224,95,190,319]:[0,110,190,304];
 
     p.drawImage(atlas,x+u,y+v,a,b,0,0,w,h);
+    chiselSurface(p,atlas,x+u,y+v,a,b,w,level,section==="seal");
     p.globalCompositeOperation="destination-in";
     const edge=section==="seal"?.14:.26;
     for(const vertical of [true,false]){
@@ -4028,7 +4124,7 @@ function paintReliefs(p,atlas,level,map){
     }else{
       const strip=reliefPanel(atlas,level,["north","east","west"][n.number-2]);
       if(strip){
-        p.scale(n.flip,1);p.globalAlpha=.82;
+        p.scale(n.flip,1);p.globalAlpha=.68;
         if(n.number===2)p.drawImage(strip,-w/2,-h/2,w,h*.78);
         else p.drawImage(strip,n.number===3?-.21*w:-w/2,-h/2,w*.71,h);
       }
@@ -4040,7 +4136,7 @@ function paintReliefs(p,atlas,level,map){
   const fascia=reliefPanel(atlas,level,"sill");
   if(fascia)for(const gate of map.entrances){
     p.save();p.translate(gate.x,gate.y);p.rotate(gate.a);p.scale(gate.sign,1);
-    p.rotate(Math.PI/2);p.globalAlpha=.68;
+    p.rotate(Math.PI/2);p.globalAlpha=.54;
     p.drawImage(fascia,-155,-134,310,276);
     p.restore();
   }
@@ -4056,6 +4152,24 @@ function paintReliefs(p,atlas,level,map){
   }
   return true;
 }
+// A small travelling lobe selects which bevels face the player and the
+// high windows. Bright metal, water and ice reflect more than stone.
+function rakeLight(n,light,w,h,t){
+  if(!inView(n.x,n.y,350))return;
+  const sheen=scenicPlate("polish",168,168,()=>{});
+  const p=sheen?.getContext("2d");
+  if(!p||p.isContextLost?.())return;
+  const u=clamp((player.x-n.x)/w,-.65,.65),v=clamp((player.y-n.y)/h,-.65,.65);
+  const x=84+u*136+n.flip*24+Math.sin(t*.72)*14,y=82+v*118+Math.cos(t*.56)*9;
+  p.save();p.globalCompositeOperation="copy";p.drawImage(light,0,0,168,168);
+  p.globalCompositeOperation="destination-in";
+  p.translate(x,y);p.rotate(-.65*n.flip);p.scale(.5,1.32);
+  const g=p.createRadialGradient(0,0,3,0,0,81);
+  g.addColorStop(0,"#fff");g.addColorStop(.48,"#fff7");g.addColorStop(1,"#fff0");
+  p.fillStyle=g;p.fillRect(-420,-420,840,840);p.restore();
+  ctx.globalAlpha=(n.form==="nave"?.38:.84)*[.85,.83,.48,.26,.67,.86,.38][stage];
+  ctx.drawImage(sheen,-w/2,-h/2,w,h);
+}
 function animateRelief(n,t){
   const light=scenicPlates.get("incandescence");
   if(!light||reliefLevel!==stage||!sceneryRelief||!floor.sceneryScale||smallMotion||!hasSeal(n))return;
@@ -4065,6 +4179,7 @@ function animateRelief(n,t){
   ctx.globalAlpha=(n.form==="nave"?.43:1)*(hot?.31+.10*beat+.04*Math.sin(t*7):.19+.09*beat);
   const wave=stage===1?Math.sin(t*2.6)*3:0;
   ctx.drawImage(light,-w/2+wave,-h/2+wave*.55,w,h);
+  rakeLight(n,light,w,h,t);
   ctx.globalAlpha=1;
   if(stage===0||stage===4){
     // Raking glints along feathers or ice fractures.
@@ -4092,6 +4207,61 @@ function animateRelief(n,t){
   }
   ctx.restore();
 }
+// An open arcade between the player and the far skyline. The span follows
+// its own depth plane. Its feet project toward the vanishing point below.
+function abyssBay(p,w,h){
+  const a=masonryAtlas();
+  p.save();
+  p.beginPath();p.moveTo(0,85);p.lineTo(w,85);p.lineTo(w,306);
+  p.bezierCurveTo(183,230,172,172,104,137);p.bezierCurveTo(42,165,23,234,18,306);p.lineTo(0,306);p.closePath();p.clip();
+  p.drawImage(a,672,48,184,324,0,85,w,235);
+  p.fillStyle="#0a0a188e";p.fillRect(0,85,w,235);
+  p.restore();
+  p.drawImage(a,653,870,576,87,0,76,w,37);
+  p.fillStyle="#100d19bf";p.fillRect(0,111,w,5);
+  for(let i=1;i<8;i++){
+    p.fillStyle="#1b1520";p.fillRect(i*26,67,4,16);
+  }
+  p.fillStyle="#312829";p.fillRect(0,68,w,4);
+  p.fillStyle="#e9c49d";p.fillRect(0,69,w,1);
+  p.drawImage(a,818,3,62,614,0,59,47,456);
+  p.drawImage(a,131,12,46,133,4,36,37,37);
+  p.beginPath();p.moveTo(0,44);p.lineTo(23,0);p.lineTo(45,44);p.fillStyle="#110d18";p.fill();
+  p.beginPath();p.moveTo(23,0);p.lineTo(27,40);p.lineTo(45,44);p.fillStyle="#8f705e";p.fill();
+  p.fillStyle="#171323";p.fillRect(16,48,12,19);
+  p.fillStyle="#ffe3a3";p.fillRect(21,50,3,13);
+  const veil=p.createLinearGradient(0,60,0,h);
+  veil.addColorStop(0,"#000");veil.addColorStop(.34,"#000d");veil.addColorStop(1,"#0000");
+  p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
+}
+function underCroft(flip){
+  const arch=scenicPlate("abyss-bay",208,520,abyssBay);
+  if(!arch)return;
+  const px=smallMotion?WORLD_W/2:flip?WORLD_W-camera.x-W/2:camera.x+W/2;
+  const py=smallMotion?WORLD_H/2:camera.y+H/2;
+  const lit=skylight[stage],hot=stage===0||stage===3||stage===6;
+  // A separate focal distance keeps vertical shafts from panning with the floor.
+  for(let row=0;row<2;row++){
+    if(slowMobile&&row===0)continue;
+    const z=row?.49:.29,span=row?167:109,slope=(stage%2===row?1:-1)*(row?.31:.19);
+    const y=H*.47+(WORLD_H*.5-py)*z+(row?164:-103)+(px-WORLD_W*.5)*z*slope;
+    const start=((WORLD_W*.5-px)*z+row*107+stage*47)%span;
+    for(let x=start-2*span;x<W+span;x+=span){
+      const v=y+(x-W/2)*slope;
+      if(v< -span*2.4||v>H+span*.54)continue;
+      const lean=(W/2-x)*.00035;
+      ctx.save();ctx.translate(x,v);ctx.transform(1,slope,lean,1,0,0);
+      ctx.globalAlpha=row?.93:.63;
+      ctx.drawImage(arch,0,-span*.39,span+2,span*2.5);
+      if(!slowMobile&&row){
+        ctx.globalCompositeOperation="lighter";
+        glow(span*.11,-span*.13,span*.24,lit+"86");
+        glow(span*.5,span*.97,span*.66,lit+(hot?"49":"2e"));
+      }
+      ctx.restore();
+    }
+  }
+}
 function distantCity(atlas){
   // One perspective layer under the cached transparent stonework. Its camera
   // covers much less ground than the player, with no repeating skyline.
@@ -4104,12 +4274,23 @@ function distantCity(atlas){
   if(flip)ctx.scale(-1,1);
   if(sceneryRelief&&stage!==5){
     const fire=stage===0||stage===3||stage===6;
-    const sw=414*W/span,sh=414*H/span;
-    const sx=(fire?420:838)+(414-sw)*(flip?1-tx:tx),sy=838+(414-sh)*ty;
+    const sw=364*W/span,sh=364*H/span;
+    const sx=(fire?445:863)+(364-sw)*(flip?1-tx:tx),sy=863+(364-sh)*ty;
     ctx.drawImage(sceneryRelief,sx,sy,sw,sh,0,0,W,H);
     ctx.fillStyle=["#1b0b226e","#04132f58","#09241f7d","#24091245","#1b346251","#29134364","#4e031661"][stage];
     ctx.fillRect(0,0,W,H);
   }else ctx.drawImage(atlas,4+(619-w)*(flip?1-tx:tx),631+(619-h)*ty,w,h,0,0,W,H);
+  if(!slowMobile){
+    ctx.save();ctx.globalCompositeOperation="lighter";
+    const lit=skylight[stage],fire=stage===0||stage===3||stage===6;
+    for(const u of [.075,.91]){
+      const v=H*(.54+.16*Math.sin(u*11+stage+ty*2.8));
+      glow(W*u,v,H*.53,lit+(fire?"50":"3e"));
+      glow(W*u,v,H*.27,lit+"31");
+    }
+    ctx.restore();
+  }
+  underCroft(flip);
   if(!slowMobile){
     const t=smallMotion?0:visualTime,lit=skylight[stage];
     const s=(stage===3||stage===6);
@@ -4136,11 +4317,11 @@ function retainingWall(p,a,level,bank,facade){
       // The near face hangs below the pavement and dissolves into the shaft.
       for(let i=0;i<bays;i++){
         const px=start+i*w;
-        if(facade)p.drawImage(facade,px-.5,y,w+1,197);
+        if(facade)p.drawImage(facade,px-.5,y,w+1,283);
         else p.drawImage(a,664,70,183,448,px,y,w,128);
       }
     }else{
-      const rise=len>=208?112:69;
+      const rise=len>=208?149:92;
       const shade=p.createLinearGradient(0,y-rise-50,0,y);
       shade.addColorStop(0,"#08091300");shade.addColorStop(.36,"#070711cc");shade.addColorStop(1,"#0a0810");
       p.fillStyle=shade;p.fillRect(start-3,y-rise-50,len+6,rise+50);
@@ -4183,7 +4364,7 @@ function retainingWall(p,a,level,bank,facade){
   p.restore();
 }
 function coping(p,a,level,{x,y,side,len}){
-  const rear=side===0,front=side===2,depth=rear?18:front?23:30;
+  const rear=side===0,front=side===2,depth=rear?22:front?33:34;
   const rows=[[634,103],[750,105],[868,107],[989,106],[1108,135]];
   const row=[2,1,3,0,4,2,1][level];
   p.save();p.translate(x,y);p.rotate(side*PI/2);
@@ -4195,7 +4376,7 @@ function coping(p,a,level,{x,y,side,len}){
     const px=i*width;
     p.drawImage(a,sx,sy,sw,h,px-1,-depth,width+2,depth+1);
     if(rear){
-      const rise=len>=208?112:69;
+      const rise=len>=208?149:92;
       p.drawImage(a,sx,868,sw,107,px-1,-rise-12,width+2,19);
     }
   }
@@ -4272,6 +4453,88 @@ function capCorners(p,banks,level){
   }
   p.restore();
 }
+// A projecting pier has a sloping stone cap, a return facing into the
+// shaft and a stepped front. Mirror it at the opposite end of the wall.
+function cutwater(p,w,h){
+  const a=masonryAtlas();
+  const face=(points,fill,edge=null)=>{
+    p.beginPath();p.moveTo(...points[0]);
+    for(let j=1;j<points.length;j++)p.lineTo(...points[j]);
+    p.closePath();p.fillStyle=fill;p.fill();
+    if(edge){p.strokeStyle=edge;p.lineWidth=1.4;p.stroke()}
+  };
+  const course=(u,v,b,d,side,depth,row)=>{
+    // Return face shares the same masonry course, but points away from the key light.
+    p.save();p.translate(u+b,v);p.transform(1,-depth/side,0,1,0,0);
+    p.drawImage(a,834,row,142,78,0,0,side,d);
+    p.fillStyle="#0d07169b";p.fillRect(0,0,side,d);p.restore();
+    p.drawImage(a,675,row,202,78,u,v,b,d);
+    p.fillStyle="#090616ca";p.fillRect(u,v+d-3,b,4);
+    p.fillStyle="#ffde9d94";p.fillRect(u,v,b,2);
+  };
+  p.save();p.translate(102,66);p.transform(1,-.64,0,1,0,0);
+  p.drawImage(a,671,36,155,569,0,0,42,493);
+  p.fillStyle="#04020f96";p.fillRect(0,0,42,493);p.restore();
+  p.drawImage(a,817,5,63,610,21,63,82,496);
+  p.drawImage(a,689,94,133,421,30,139,62,235);
+  const lantern=p.createRadialGradient(61,225,2,61,225,36);
+  lantern.addColorStop(0,"#fff9bea6");lantern.addColorStop(.19,"#ffac4394");lantern.addColorStop(1,"#f4571200");
+  p.fillStyle=lantern;p.fillRect(25,189,72,72);
+  p.fillStyle="#fff4b9";p.fillRect(59,216,4,19);
+  p.drawImage(a,826,54,22,487,19,105,16,294);
+  p.drawImage(a,850,54,22,487,89,105,16,294);
+  p.fillStyle="#080615ac";p.fillRect(21,112,84,28);
+  course(12,382,100,36,40,30,750);
+  course(16,125,92,17,41,28,868);
+  course(10,90,104,31,42,28,750);
+  course(3,59,116,34,40,28,633);
+  const top=[[3,59],[41,18],[153,18],[159,31],[119,59]];
+  p.save();face(top,"#372c2a");p.clip();
+  p.transform(1,0,-.91,1,53,0);
+  p.drawImage(a,85,183,203,131,0,16,138,49);
+  const sun=p.createLinearGradient(0,15,0,60);
+  sun.addColorStop(0,"#ffe4b77d");sun.addColorStop(1,"#ffcb872a");
+  p.fillStyle=sun;p.fillRect(0,15,151,51);p.restore();
+  face(top,"#fff3e009","#ffe5b486");
+  face([[37,49],[55,28],[119,28],[94,49]],"#0d0a1394","#f2dcb177");
+  face([[37,44],[55,23],[119,23],[94,44]],"#685749","#ffeba68e");
+  face([[50,40],[63,28],[106,28],[88,40]],"#2a1d1a","#a9844b");
+  const haze=p.createLinearGradient(0,50,0,h);
+  haze.addColorStop(0,"#07051305");haze.addColorStop(.4,"#0704117a");haze.addColorStop(1,"#0b0617ec");
+  p.globalCompositeOperation="source-atop";p.fillStyle=haze;p.fillRect(0,0,w,h);
+  const veil=p.createLinearGradient(0,0,0,h);
+  veil.addColorStop(0,"black");veil.addColorStop(.36,"black");veil.addColorStop(1,"#0000");
+  p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
+}
+function outworks(p,banks){
+  const pier=scenicPlate("cutwater",162,560,cutwater);
+  if(!pier)return;
+  for(const {x,y,side,len} of banks){
+    if(side===2&&len>=200){
+      const spans=Math.ceil(len/315);
+      for(let i=0;i<=spans;i++){
+        const u=x-len+len*i/spans;
+        p.drawImage(pier,u-39,y-11,80,264);
+      }
+    }else if(side===0&&len>=155){
+      const count=Math.ceil(len/285);
+      for(let i=0;i<=count;i++){
+        const u=x+len*i/count,scale=len>=208?1:.76;
+        p.save();p.translate(u,y);p.scale(i===0?-scale:scale,scale);
+        p.drawImage(pier,-34,-175,81,280);p.restore();
+      }
+    }else if(side%2&&len>=156){
+      const start=side===1?y:y-len;
+      const steps=Math.ceil(len/295);
+      p.save();p.translate(x,start);p.scale(side===1?1:-1,1);
+      for(let i=0;i<steps;i++){
+        const v=(i+.67)*len/steps;
+        p.drawImage(pier,9,v-64,87,297);
+      }
+      p.restore();
+    }
+  }
+}
 function* buildStoneEdges(p,a,map,level,banks){
   const facade=scenicPlate("vault-bay",154,404,(q,w,h)=>{
     q.drawImage(a,665,47,183,571,0,0,w,h);
@@ -4286,9 +4549,21 @@ function* buildStoneEdges(p,a,map,level,banks){
   for(const bank of banks)retainingWall(p,a,level,bank,facade);
   for(const bank of banks)coping(p,a,level,bank);
   capCorners(p,banks,level);
+  outworks(p,banks);
   p.restore();
   yield;
-  for(const bank of banks)stoneContact(p,level,bank);
+  for(const bank of banks){
+    stoneContact(p,level,bank);
+    if(bank.side!==0||bank.len<155)continue;
+    const count=Math.ceil(bank.len/285);
+    for(let j=0;j<=count;j++){
+      const x=bank.x+bank.len*j/count,y=bank.y;
+      const cast=p.createLinearGradient(x,y,x-55,y+117);
+      cast.addColorStop(0,"#070411b0");cast.addColorStop(.57,"#07071665");cast.addColorStop(1,"#10071900");
+      p.fillStyle=cast;p.beginPath();p.moveTo(x-28,y);p.lineTo(x+29,y);
+      p.lineTo(x-17,y+124);p.lineTo(x-83,y+124);p.fill();
+    }
+  }
 }
 
 function* paintMaze(map,level,img,density,stone,relief){
