@@ -421,6 +421,7 @@ function entrySupply(path){
   const rules=routes[path];
   return {hp:rules.heal+player.roomHeal,ash:rules.entryAsh??0};
 }
+const arrivalFloors=new WeakSet();
 function enter(name){
   route=name;
   const arena=arenas[stage];
@@ -431,7 +432,7 @@ function enter(name){
     player.hp=Math.min(player.maxHp,player.hp+supply.hp);
     player.ash=Math.min(100,player.ash+supply.ash);
   }
-  floor=buildFloor();invalidateScenery();
+  floor=buildFloor();arrivalFloors.add(floor);invalidateScenery();
   chamber=null;nearby=null;pincer=null;
   state="fight";scene=0;closeModal();resetInput();
   foes=[];shots=[];orbs=[];spawns=[];debris=[];fx=[];floats=[];weaponBolts=[];weaponFields=[];weaponTraces=[];flash=0;shake=0;hitStop=0;
@@ -1426,32 +1427,7 @@ function drawEyeMask(g,x,y,sx,sy,front=false,closed=false,tilt=0){
   }
   g.restore();
 }
-// Match the cover's CSS sizing, including its different phone crop. Only the
-// small accessory is rasterized, once, and the original cover remains untouched.
-function fitCoverMask(){
-  const layer=$("coverMask"),host=layer?.parentElement;
-  if(!host)return;
-  const pen=layer.getContext("2d");
-  if(!pen)return;
-  function paint(){
-    pen.clearRect(0,0,layer.width,layer.height);
-    drawEyeMask(pen,152,84,-2.49,2.02,false,false,-.057);
-  }
-  function fit(){
-    const w=host.clientWidth,h=host.clientHeight;
-    if(!w||!h)return;
-    const style=getComputedStyle(host),s=Math.max(w/1672,h/941);
-    const dx=(w-1672*s)*parseFloat(style.backgroundPositionX)/100;
-    const dy=(h-941*s)*parseFloat(style.backgroundPositionY)/100;
-    layer.style.left=(dx+1250*s)+"px";layer.style.top=(dy+276*s)+"px";
-    layer.style.width=(152*s)+"px";layer.style.height=(84*s)+"px";
-    layer.hidden=false;
-  }
-  paint();layer.addEventListener("contextrestored",paint);
-  if(typeof ResizeObserver!=="undefined")new ResizeObserver(fit).observe(host);
-  else window.addEventListener("resize",fit);
-  fit();
-}
+
 function drawHeroModel(size){
   const img=art.hero;
   if(img?.complete&&img.naturalWidth){
@@ -2960,12 +2936,159 @@ function castHeroOnStone(actor,time){
   }
   ctx.restore();
 }
+function drawTowerWings(t,progress,sideDrift=0){
+  const bell=scenicPlate("tower-bell",400,800,p=>{
+    p.scale(2,2);p.translate(100,0);
+    const ink="#0b0912",gold="#fdb967";
+    const metal=p.createLinearGradient(-86,0,86,0);
+    [ink,"#38242a","#19131a","#090912","#120d14","#342127","#845037","#32191a",gold].forEach((c,i)=>metal.addColorStop(i/8,c));
+    function oval(x,y,a,b,fill,edge=ink,w=2){
+      p.beginPath();p.ellipse(x,y,a,b,0,0,Math.PI*2);
+      p.fillStyle=fill;p.fill();p.strokeStyle=edge;p.lineWidth=w;p.stroke();
+    }
+    for(let i=0;i<14;i++){
+      const y=i*15;
+      oval(0,y,i%2?3:8,13,ink,"#120e15",6);
+      p.beginPath();p.ellipse(2,y,i%2?3:8,13,0,-1.2,.7);
+      p.strokeStyle="#a86639";p.lineWidth=1.6;p.stroke();
+    }
+    oval(0,211,15,18,ink,"#472727",7);
+    oval(0,230,44,13,metal);
+    p.beginPath();p.moveTo(-85,348);
+    p.bezierCurveTo(-43,317,-66,239,-29,228);
+    p.quadraticCurveTo(0,219,29,228);
+    p.bezierCurveTo(66,239,43,317,85,348);
+    p.lineTo(89,361);p.lineTo(-89,361);p.closePath();
+    p.fillStyle=metal;p.fill();p.lineWidth=3;p.strokeStyle=ink;p.stroke();
+    p.beginPath();p.moveTo(14,224);p.bezierCurveTo(73,230,40,320,85,348);
+    p.strokeStyle=gold;p.lineWidth=2;p.stroke();
+    for(const x of [-40,-21,4,29,48]){
+      const a=12-Math.abs(x)*.13;
+      p.beginPath();p.moveTo(x-a,320);p.quadraticCurveTo(x-a,270,x,262);
+      p.quadraticCurveTo(x+a,270,x+a,320);p.closePath();
+      p.fillStyle="#080610bd";p.strokeStyle=x>0?"#b47545":"#42292a";p.lineWidth=1.4;p.fill();p.stroke();
+      oval(x,284,a*.43,6,metal);
+      p.fillStyle=metal;p.fillRect(x-1,290,2,29);
+    }
+    for(const y of [247,254,320,326,345,352]){
+      const r=y<260?48:y<340?67:86;
+      p.beginPath();p.moveTo(-r,y);p.quadraticCurveTo(0,y+10,r,y);
+      p.strokeStyle=ink;p.lineWidth=6;p.stroke();p.strokeStyle=metal;p.lineWidth=3.3;p.stroke();
+    }
+    oval(0,363,90,15,ink,metal,5);
+    oval(0,364,77,10,"#180e16","#70341e");
+    oval(0,376,13,18,metal);
+    p.beginPath();p.ellipse(0,376,14,18,0,.1,1.7);p.strokeStyle=gold;p.stroke();
+  });
+  if(!bell)return;
+  for(const sign of [1,-1]){
+    const s=Math.min(W*.19/201,H/385)*(sign>0?1:.77);
+    ctx.save();ctx.translate(sign>0?0:W,0);ctx.scale(sign*s,s);
+    ctx.translate(93-progress*(sign>0?118:96)+sign*clamp(sideDrift,-12,12),0);
+    const wind=Math.sin(t*3+sign)*19;
+    ctx.beginPath();ctx.moveTo(-120,-5);ctx.lineTo(-32,-5);
+    ctx.bezierCurveTo(-43,139,-109,274,-58+wind,406);
+    ctx.lineTo(-85+wind,376);ctx.lineTo(-65+wind,492);
+    ctx.bezierCurveTo(-144,417,-89,246,-120,-5);
+    const silk=ctx.createLinearGradient(-118,0,-42,0);
+    ["#080710","#461022","#190915","#83172b","#250e19"].forEach((c,i)=>silk.addColorStop(i/4,c));
+    ctx.fillStyle=silk;ctx.fill();ctx.strokeStyle="#ae5631";ctx.lineWidth=1.3;ctx.stroke();
+    ctx.rotate(.034*Math.sin(t*2+sign));
+    ctx.drawImage(bell,-100,sign>0?-105:-181,200,400);
+    ctx.restore();
+  }
+}
+
+
+// A crown of chased brass feathers. Each vane pivots independently about
+// the shoulder. The enamel, raised rib and edge reflection share a single atlas.
+function gildedFeather(p,w,h){
+  const metal=p.createLinearGradient(0,0,0,h);
+  ["#fff8d8","#ffd172","#c7772c","#fbd28b","#743b28","#361c25","#ffae54"].forEach((c,i)=>metal.addColorStop(i/6,c));
+  p.translate(2,20);
+  p.beginPath();p.moveTo(0,1);p.bezierCurveTo(53,-24,134,-2,233,-18);
+  p.quadraticCurveTo(195,3,139,6);p.lineTo(154,2);p.quadraticCurveTo(102,18,36,11);
+  p.lineTo(0,1);p.closePath();p.fillStyle=metal;p.fill();
+  p.lineWidth=1.4;p.strokeStyle="#ffda89";p.stroke();
+  p.beginPath();p.moveTo(3,1);p.bezierCurveTo(96,-7,134,4,231,-18);
+  p.strokeStyle="#fff9cf";p.lineWidth=1.6;p.stroke();
+  p.beginPath();p.moveTo(32,0);p.lineTo(54,-6);p.lineTo(83,-3);p.lineTo(54,5);p.closePath();
+  p.fillStyle="#632421";p.fill();p.strokeStyle="#f8ce76";p.stroke();
+  p.fillStyle="#fff1be";p.fillRect(49,-2,9,2.5);
+}
+function showSeraph(x,y,spread,alpha,size){
+  if(alpha<.015||smallMotion||slowMobile)return;
+  const feather=scenicPlate("oath-quill",240,40,gildedFeather);
+  if(!feather)return;
+  ctx.save();ctx.translate(x,y);ctx.scale(size,size);ctx.globalAlpha=alpha;
+  for(const side of [-1,1]){
+    ctx.save();ctx.scale(side,1);
+    glow(86,-35,127,"#ff952d58");
+    for(let i=0;i<9;i++){
+      const open=poseEase((spread-i*.032)*1.5);
+      const len=(204-13.7*i)*(.37+.63*open);
+      ctx.save();ctx.translate(8+i*2,-6+i*1.6);
+      ctx.rotate(-1.27+.054*i+open*(.61+.074*i));
+      ctx.drawImage(feather,-2,-11,len,22);
+      if(i<4)weaponGlint(len*.94,-8,3.1+open,"#fff6c4");
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function procession(){
+  // Spawn light stays fixed to the landing. No camera/aim transform or input lock.
+  if(smallMotion||slowMobile||scene>=1.95||!arrivalFloors.has(floor))return;
+  const node=floor.nodes[0],x=node.x,y=node.y+116;
+  const t=scene,open=poseEase((t+.06)/.74);
+  const alpha=(1-poseEase((t-.79)/1.16))*clamp(1-Math.hypot(player.x-x,player.y-y)/164,0,1);
+  if(alpha<.02)return;
+  const c=skylight[stage];
+  const beam=scenicPlate("altar-light",192,384,(p,w,h)=>{
+    for(let i=0;i<23;i++){
+      const offset=(i*47%155)-77,width=2+(i*23%13);
+      const g=p.createLinearGradient(0,0,0,h);
+      g.addColorStop(0,"#ffbd5500");g.addColorStop(.68,"#ffbf562a");g.addColorStop(.94,"#fff4b554");g.addColorStop(1,"#ffdd9e00");
+      p.fillStyle=g;p.beginPath();p.moveTo(96+offset,0);p.lineTo(96+offset+width,0);
+      p.lineTo(96+offset*.44+width*.51,h);p.lineTo(96+offset*.44,h);p.fill();
+    }
+  });
+  ctx.save();ctx.translate(x,y);ctx.globalCompositeOperation="lighter";ctx.globalAlpha=alpha;
+  glow(0,-73,206,c+"55");glow(0,-5,93,"#ffb1599a");
+  if(beam)ctx.drawImage(beam,-122,-461,244,480);
+  ctx.save();ctx.scale(1,.43);
+  const r=44+open*107;
+  dial(0,0,r,t*.69,"#ffe4a6ab",36,15);
+  circle(0,0,r-7,c+"98",7);circle(0,0,r-7,"#fff1c4ca",1.7);
+  ctx.restore();
+  for(let i=0;i<(touchUI?22:36);i++){
+    const q=(t*.46+i*.618)%1,u=Math.sin(4.32*i+t*.62)*(39+q*170),v=-q*(109+i*37%151);
+    ctx.globalAlpha=alpha*Math.sin(q*PI);
+    if(i%4===0)weaponGlint(u,v,3.1,"#fff0be");
+    else line(u,v,u+1,v+8,c,1.5);
+  }
+  ctx.restore();
+  showSeraph(x,y-42,open,alpha*.82,.96+.06*Math.sin(3*t));
+}
+function drawBelfryForeground(){
+  if(smallMotion||slowMobile||scene>=2.3||!arrivalFloors.has(floor))return;
+  const origin=floor.nodes[0],drift=origin.x-player.x;
+  const visibility=(1-poseEase((scene-1.06)/1.24))*clamp(1-Math.abs(drift)/200,0,1);
+  if(visibility<.01)return;
+  ctx.save();ctx.translate(camera.x,camera.y);
+  ctx.globalAlpha=visibility;
+  drawTowerWings(scene,poseEase(scene/1.91),drift*.2);
+  ctx.restore();
+}
+
 function drawPlayer(actor=heroFrame(player)){
   const p=player;
   groundShadow(p.x,p.y,22,false);
   const ready=p.ash>=100,time=smallMotion?0:visualTime;
   glow(p.x,p.y,64,ready?"#ffae5376":"#ff874344");
   if(ready){
+    if(scene>1.95)showSeraph(p.x,p.y-43,.86+.07*Math.sin(time*3.5),.72,.34);
     dial(p.x,p.y+2,29,time*.64,"#ffe0a6",18,6);
     for(let i=0;i<3;i++){
       const a=time*1.61+i*TAU/3;
@@ -2986,7 +3109,7 @@ function drawPlayer(actor=heroFrame(player)){
   if(p.revives)circle(p.x,p.y+2,25,"#ffedbf91",1.2);
   const head=range(p.x,p.y+2,p.a,25),left=range(head.x,head.y,p.a+2.45,6),right=range(head.x,head.y,p.a-2.45,6);
   ctx.fillStyle="#ffdfb3";ctx.beginPath();ctx.moveTo(head.x,head.y);ctx.lineTo(left.x,left.y);ctx.lineTo(right.x,right.y);ctx.fill();
-  if(p.inv>0&&p.dash<=0&&Math.sin(visualTime*43)<0)ctx.globalAlpha=.56;
+  if(p.inv>0&&p.dash<=0&&Math.sin(visualTime*43)<0)ctx.globalAlpha=scene<.8?.89:.56;
   if(actor){
     ctx.drawImage(actor.sheet,p.x-112,p.y-132,224,208);
   }else{
@@ -3293,6 +3416,7 @@ function draw(){
   }
   wetLight();
   drawChamber();
+  procession();
   drawThresholds();
   drawWeaponDrops();
   drawMerchant();
@@ -3314,6 +3438,7 @@ function draw(){
   drawWeaponCombat(actor);
   drawEffects(actor);
   drawMist();
+  drawBelfryForeground();
   const fade=descent&&state==="descend"?1-descent.time/.36:touchUI&&stage===0?0:Math.max(0,1-scene/.48);
   if(fade>0){ctx.fillStyle=`rgba(9,7,13,${clamp(fade,0,1)})`;ctx.fillRect(camera.x,camera.y,W,H)}
   if(flash>0&&!smallMotion){const g=ctx.createRadialGradient(player.x,player.y,H*.23,player.x,player.y,H*.68);g.addColorStop(0,"#e5263900");g.addColorStop(1,`rgba(196,24,48,${flash*.9})`);ctx.fillStyle=g;ctx.fillRect(camera.x,camera.y,W,H)}
@@ -3977,6 +4102,5 @@ if(ctx){
     for(const img of pending){img.addEventListener("load",ready,{once:true});img.addEventListener("error",ready,{once:true})}
   }
   $("app").classList.add("boot-ready");
-  fitCoverMask();
   requestAnimationFrame(loop);
 }else window.ashwakeStartError?.("游戏画面初始化失败。点击重新加载再试一次。");
