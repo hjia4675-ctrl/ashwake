@@ -240,6 +240,96 @@ function paintBrazier(pen,x,y,color,flame){
   }
   pen.restore();
 }
+// Cut stone and enamel are baked into the floor, never drawn per frame.
+function cathedralInlay(p,level,x,y,r,opacity=1){
+  const [base,deep,gem,light]=[
+    ["#311c23","#65212a","#d66a27","#ffe092"],
+    ["#101f34","#123e61","#339bbd","#beeeff"],
+    ["#142c28","#175046","#76a84f","#e5ff9a"],
+    ["#291a20","#793024","#e55619","#ffd579"],
+    ["#192738","#365577","#8cc4d9","#ecffff"],
+    ["#251933","#4b277a","#9e66da","#ffc5fc"],
+    ["#23141e","#64142b","#cf3043","#ffbf7a"]
+  ][level];
+  p.save();p.translate(x,y);p.scale(r/120,r/130);p.globalAlpha*=opacity;
+  const steps=[12,8,9,12,6,8,10][level],step=2*Math.PI/steps;
+  const metal=p.createLinearGradient(-87,-98,77,94);
+  ["#8f5439","#f5d991","#8d5b3d","#695040","#c9a06c","#71503d","#f5d89b"].forEach((c,i)=>metal.addColorStop(i/6,c));
+  const ink="#100e1a",wash=p.createRadialGradient(0,0,23,0,0,119);
+  wash.addColorStop(0,base);wash.addColorStop(.62,deep);wash.addColorStop(.86,base);wash.addColorStop(1,ink);
+  const ring=(radius,width,color,fill)=>{
+    p.beginPath();p.arc(0,0,radius,0,Math.PI*2);
+    if(fill){p.fillStyle=fill;p.fill()}
+    p.strokeStyle=color;p.lineWidth=width;p.stroke();
+  };
+  const enamel=(points,fill,edge=ink,width=1.7)=>{
+    p.beginPath();p.moveTo(points[0],points[1]);
+    for(let i=2;i<points.length;i+=2)p.lineTo(points[i],points[i+1]);
+    p.closePath();p.fillStyle=fill;p.fill();p.strokeStyle=edge;p.lineWidth=width;p.stroke();
+  };
+  p.lineJoin="round";ring(119,4,ink,wash);ring(116,1.8,metal);ring(108,1,metal);
+  const enamelLight=p.createLinearGradient(0,-110,0,-37);
+  enamelLight.addColorStop(0,light);enamelLight.addColorStop(.19,gem);enamelLight.addColorStop(.72,deep);enamelLight.addColorStop(1,ink);
+  for(let i=0;i<steps;i++){
+    p.save();p.rotate(i*step);
+    const long=i%2===0;
+    p.beginPath();p.arc(0,0,99,-Math.PI/2,-Math.PI/2+step);
+    p.quadraticCurveTo(0,-82,0,-39);p.closePath();
+    p.fillStyle=long?base:deep;p.fill();p.strokeStyle=metal;p.lineWidth=1.25;p.stroke();
+    if(level===0){ // Faceted rays and small spear tips around an eclipsed sun.
+      const d=long?114:91;
+      enamel([0,-d,13,-73,0,-36,-13,-73],metal);
+      enamel([0,6-d,0,-43,-9,-73],gem);
+      enamel([0,6-d,10,-73,0,-43],deep);
+      enamel([0,-95,4,-74,0,-64,-4,-74],light,metal,1);
+    }else if(level===1||level===2){
+      p.beginPath();p.moveTo(-4,-37);
+      if(level===1){
+        p.bezierCurveTo(-39,-66,-26,-95,14,-107);
+        p.bezierCurveTo(-3,-85,-12,-77,14,-64);
+      }else{
+        p.bezierCurveTo(-21,-51,-26,-83,12,-106);
+        p.bezierCurveTo(7,-77,35,-76,-4,-37);
+      }
+      p.closePath();p.fillStyle=enamelLight;p.fill();p.strokeStyle=metal;p.lineWidth=2;p.stroke();
+      p.beginPath();p.moveTo(-3,-40);p.quadraticCurveTo(level===1?-24:-4,-80,8,-98);
+      p.lineWidth=1.55;p.strokeStyle=light+"9b";p.stroke();
+    }else if(level===3){
+      enamel([-9,-108,9,-108,9,-92,17,-91,11,-58,5,-48,-6,-48,-15,-88,-9,-92],metal);
+      enamel([-6,-92,8,-92,3,-55,-4,-55],enamelLight);
+      enamel([0,-88,4,-79,0,-69,-4,-79],light);
+    }else if(level===4){
+      for(const s of [-1,1]){
+        enamel([0,-108,6*s,-91,0,-38],long?light:gem);
+        for(const z of [60,82])enamel([0,-z,25*s,8-z,32*s,-z-6,14*s,1-z,0,-z-12],enamelLight,metal,1.1);
+      }
+    }else if(level===5){
+      enamel([0,-110,26,-59,-14,-42],enamelLight,metal);
+      enamel([0,-110,0,-67,26,-59],light+"ac");
+      enamel([0,-100,0,-67,-14,-42],deep);
+      enamel([0,-64,23,-57,-10,-43],gem);
+    }else{
+      for(const s of [-1,1]){
+        p.beginPath();p.moveTo(0,-39);p.quadraticCurveTo(27*s,-68,18*s,-101);
+        p.quadraticCurveTo(5*s,-80,0,-89);p.closePath();
+        p.fillStyle=enamelLight;p.fill();p.strokeStyle=metal;p.lineWidth=1.4;p.stroke();
+      }
+      enamel([0,-112,5,-92,0,-59,-5,-92],deep,metal);
+    }
+    enamel([0,-119,6,-112,0,-106,-6,-112],long?light:gem);
+    p.restore();
+  }
+  ring(45,5,ink,base);ring(43,2,metal);ring(38,1.3,gem);
+  const heart=p.createRadialGradient(-5,-3,14,0,0,37);
+  heart.addColorStop(0,"#12121e");heart.addColorStop(.7,base);heart.addColorStop(1,gem);
+  ring(34,1.4,light+"ca",heart);
+  // Directional wear and a single soft specular break across the tesserae.
+  const reflection=p.createLinearGradient(-55,-103,37,94);
+  reflection.addColorStop(0,"#02031116");reflection.addColorStop(.34,"#fff6cd21");
+  reflection.addColorStop(.38,"#ffd69707");reflection.addColorStop(.8,"#06061477");reflection.addColorStop(1,"#03021233");
+  ring(118,1,metal,reflection);
+  p.restore();
+}
 function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
   function ellipse(x,y,rx,ry,fill,stroke,width=1){
     pen.beginPath();pen.ellipse(x,y,rx,ry,0,0,Math.PI*2);
@@ -299,7 +389,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
       case "landing":
       case "nave":{
         const nave=n.form==="nave",half=nave?100:70;
-        const axis=n.y+(nave?0:21),rad=nave?193:139;
+        const axis=n.y,rad=nave?193:139;
         const cloth=pen.createLinearGradient(n.x-half,top,n.x+half,top);
         cloth.addColorStop(0,"#120c1887");cloth.addColorStop(.1,floorMaterial[level]+"a3");
         cloth.addColorStop(.51,floorMaterial[level]+"64");cloth.addColorStop(.9,floorMaterial[level]+"a3");cloth.addColorStop(1,"#120c1887");
@@ -321,6 +411,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
           stripe(n.x-half-8,axis+side*rad*.91,half*2+16,4,tint);
         }
         inlay(n.x,axis,rad,tint,nave?72:48);
+        cathedralInlay(pen,level,n.x,axis,rad-24,nave?.68:.83);
 
         break;
       }
@@ -350,12 +441,12 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes){
       case "cloister":
         pen.strokeStyle=tint+"6f";pen.lineWidth=3;pen.strokeRect(n.x-128,n.y-102,256,204);
         pen.strokeStyle=tint+"38";pen.strokeRect(n.x-118,n.y-92,236,184);
-        ellipse(n.x,n.y,78,48,null,tint+"75",2);
+        cathedralInlay(pen,level,n.x,n.y,94,.57);
         break;
       case "chapel":{
         const x=n.x+142*n.flip,y=n.y-82;
         ellipse(x,y,102,76,floorMaterial[level]+"bb",tint+"73",3);
-        ellipse(x,y,66,49,null,tint+"93",2);ellipse(x,y,34,31,null,tint+"58");
+        cathedralInlay(pen,level,x,y,78,.72);
         for(let i=0;i<4;i++)stripe(x-82,y+71+i*8,164,4,tint);
         break;
       }

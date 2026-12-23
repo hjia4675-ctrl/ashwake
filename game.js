@@ -1640,9 +1640,29 @@ function paintBank(pen,level,bank){
       const aura=pen.createRadialGradient(u,v,0,u,v,97);
       aura.addColorStop(0,c+"92");aura.addColorStop(.28,c+"39");aura.addColorStop(1,c+"00");
       pen.fillStyle=aura;pen.fillRect(u-97,v-97,194,194);
-      pen.beginPath();pen.ellipse(u,v,7,5,0,0,TAU);pen.fillStyle="#120e1a";pen.fill();
-      pen.strokeStyle=stone;pen.lineWidth=1.5;pen.stroke();
-      pen.fillStyle=c;pen.fillRect(u-3,v-3,6,6);pen.fillStyle="#fff4cd";pen.fillRect(u-1.5,v-2,3,4);
+      // Recessed lancets cast three tapering strips of light across the sill.
+      pen.save();pen.translate(u,0);
+      const beam=pen.createLinearGradient(0,0,0,118);
+      beam.addColorStop(0,c+"65");beam.addColorStop(.32,c+"25");beam.addColorStop(1,c+"00");
+      const pane=pen.createLinearGradient(0,-depth,0,0);
+      pane.addColorStop(0,"#321f2c");pane.addColorStop(.56,c);pane.addColorStop(.92,"#fff4cf");
+      pen.fillStyle="#090716";pen.fillRect(-31,-depth,62,depth+2);
+      for(const i of [-1,0,1]){
+        const a=i*17,h=i?depth*.75:depth;
+        pen.beginPath();pen.moveTo(a-6,-2);pen.lineTo(a-6,-h*.54);
+        pen.quadraticCurveTo(a-6,-h*.82,a,-h);pen.quadraticCurveTo(a+6,-h*.82,a+6,-h*.54);
+        pen.lineTo(a+6,-2);pen.closePath();pen.strokeStyle=stone;pen.lineWidth=1.6;pen.stroke();
+        pen.fillStyle=pane;pen.fill();pen.fillStyle="#1a112090";
+        pen.fillRect(a-1,-h+2,2,h-2);pen.fillRect(a-6,-h*.45,12,1.5);
+        pen.fillStyle=beam;pen.beginPath();pen.moveTo(a-6,0);pen.lineTo(a+6,0);
+        pen.lineTo(a*1.8+40,118);pen.lineTo(a*1.8+14,118);pen.fill();
+      }
+      for(const x of [-30,30]){
+        pen.fillStyle="#0a0810";pen.fillRect(x-5,-depth-3,10,depth+6);
+        pen.fillStyle=stone;pen.fillRect(x-4,-depth,2,depth);
+        pen.fillStyle=stone+"ba";pen.fillRect(x-6,-depth-4,12,3);pen.fillRect(x-6,0,12,2);
+      }
+      pen.restore();
     }
   }
   pen.restore();
@@ -1763,15 +1783,50 @@ function mineral(p,w,h,mist){
   p.putImageData(pixels,0,0);
 }
 const skylight=["#ffb449","#8af3ff","#c1f983","#ffae50","#c8e6ff","#c195ff","#ff5750"];
+// A single feathered architectural shadow stamp shared by all seven floors.
+function archShadow(p,w,h){
+  p.translate(w/2,h/2);
+  p.fillStyle="#080718";p.strokeStyle="#080718";
+  for(let i=-2;i<=2;i++){
+    const x=i*86;
+    p.fillRect(x-6,-38,12,245);
+    p.beginPath();p.moveTo(x,-37);p.quadraticCurveTo(x,-92,x+43,-132);
+    p.quadraticCurveTo(x+86,-92,x+86,-37);p.lineWidth=10;p.stroke();
+    p.beginPath();p.arc(x,-106,22,0,TAU);p.lineWidth=6;p.stroke();
+    p.fillRect(x-11,-49,22,12);
+  }
+  p.fillRect(-230,24,460,12);p.fillRect(-230,42,460,3);
+  p.fillRect(-230,-205,460,50);
+  const fade=p.createRadialGradient(0,-22,69,0,0,200);
+  fade.addColorStop(0,"#000c");fade.addColorStop(.64,"#0006");fade.addColorStop(1,"#0000");
+  p.globalCompositeOperation="destination-in";p.fillStyle=fade;p.fillRect(-w/2,-h/2,w,h);
+}
 function finishStone(pen,level,map,density){
   const k=touchUI?128:256,grain=scenicPlate("grain",k,k,(p,w,h)=>mineral(p,w,h,false));
   if(!grain)return;
   pen.save();
   const light=skylight[level];
+  const arches=scenicPlate("clerestory",400,400,archShadow);
   for(const n of map.nodes){
-    const sx=n.x+n.flip*154,sy=n.y-55;
+    const sx=n.x+n.flip*(n.right-n.left)*TILE*.265,sy=n.y+(n.number*79%169-54);
+    pen.save();pen.translate(n.x,n.y);
+    pen.transform(n.flip,0,-n.flip*.58,.84,0,0);
+    const span=Math.min(423,(n.right-n.left)*TILE*.49);
+    pen.scale(1,.93);
+    pen.beginPath();pen.ellipse(0,0,span,span*.86,0,0,TAU);
+    const soft=pen.createRadialGradient(0,0,15,0,0,span*.9);
+    soft.addColorStop(0,"#08061967");soft.addColorStop(.7,"#0402124a");soft.addColorStop(1,"#06021300");
+    pen.fillStyle=soft;pen.fill();
+    if(arches){
+      // Offset the penumbra in the cached terrain pass only.
+      for(let i=-1;i<=1;i++){
+        pen.globalAlpha=i===0?.24:.15;
+        pen.drawImage(arches,-span-99+i*5,-339-i*4,572,683);
+      }
+    }
+    pen.restore();
     const fall=pen.createRadialGradient(sx,sy,16,sx,sy,311);
-    fall.addColorStop(0,light+"32");fall.addColorStop(.32,light+"19");fall.addColorStop(1,light+"00");
+    fall.addColorStop(0,light+"50");fall.addColorStop(.32,light+"29");fall.addColorStop(1,light+"00");
     pen.fillStyle=fall;pen.fillRect(sx-312,sy-312,624,624);
   }
   pen.scale(1/density,1/density);
@@ -1932,7 +1987,7 @@ function drawGlass(n,color,time){
   ctx.translate(x,y);ctx.transform(1,0,-side*.57,.72,0,0);
   ctx.globalAlpha=.34+.035*sway;
   if(glass)ctx.drawImage(glass,-size*.5,-size*.5,size,size);
-  ctx.globalAlpha=.4+.036*sway;
+  ctx.globalAlpha=.55+.045*sway;
   if(rays)ctx.drawImage(rays,-116+6*sway,-520,278,657);
   if(!smallMotion){
     ctx.fillStyle="#fffddf";
@@ -2013,8 +2068,43 @@ function wetLight(){
   ctx.restore();
 }
 // Lighting stays in world space below telegraphs, so a dark corner never hides a tell.
+const firePositions=new WeakMap();
+function drawFirelight(time,color){
+  if(smallMotion||slowMobile||!floor.sceneryScale)return;
+  let fires=firePositions.get(floor);
+  if(!fires){
+    fires=[];
+    for(const n of floor.nodes)for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++){
+      const k=tileIndex(x,y),type=floor.features[k];
+      if(type===3){
+        if(!floor.cells[k+Math.sign(n.tx-x)]||!floor.cells[k+Math.sign(n.ty-y)*MAZE_COLS])continue;
+      }else if(type!==1||n.form!=="nave")continue;
+      fires.push({x:x*TILE+26,y:y*TILE+(type===3?8:6)});
+    }
+    firePositions.set(floor,fires);
+  }
+  ctx.save();ctx.globalCompositeOperation="lighter";
+  for(const {x,y} of fires){
+    if(!inView(x,y,96))continue;
+    const t=time*7+x*.31+y*.83,f=Math.sin(t)+.5*Math.sin(2.27*t);
+    glow(x,y-11,76+f*9,color+"48");
+    for(let i=-1;i<=1;i++){
+      const a=x+i*7,v=t+i*4,h=(i?19:33)+6*Math.sin(v)+f*3,w=5*Math.cos(v*.7);
+      ctx.beginPath();ctx.moveTo(a-4,y);
+      ctx.bezierCurveTo(a-7,y-8,a-w,y-h*.6,a+w,y-h);
+      ctx.bezierCurveTo(a-w*.6,y-h*.43,a+8,y-8,a+4,y);
+      ctx.fillStyle=i?color+"91":"#ffd48b99";ctx.fill();
+      const u=(time*.87+x*.012+y*.017+i*.367+1)%1;
+      ctx.globalAlpha=Math.sin(u*PI);
+      ctx.fillStyle=i?color:"#ffe3a8";ctx.fillRect(a+Math.sin(v*.41)*u*12,y-16-u*59,1.7,3);
+      ctx.globalAlpha=1;
+    }
+  }
+  ctx.restore();
+}
 function drawLight(){
   const p=player,c=spiritColors[stage],time=smallMotion?0:visualTime;
+  drawFirelight(time,c);
   const reach=slowMobile?112:211;
   glow(p.x,p.y-10,reach,p.ash>=100?"#ffbf612a":"#ffc57b17");
   if(!slowMobile)for(const gate of floor.entrances){
@@ -2329,9 +2419,24 @@ function drawMob(e){
   if(e.anchored)drawSentinel(e);
   else sprite(d.frame,e.x,e.y+bob,size,e.face,e.color,tilt,e);
   if(e.flash>.045){
-    const r=(e.flash-.045)*124;
-    glow(e.x,e.y-size*.32,30+2*r,e.color+"6b");
-    weaponGlint(e.x,e.y-size*.32,r,"#fff0ca");
+    const power=clamp((e.flash-.045)/.075,0,1),a=angle(player,e);
+    const x=e.x-Math.cos(a)*e.r*.46,y=e.y-size*.32-Math.sin(a)*e.r*.33;
+    glow(x,y,26+power*21,e.color+"72");
+    if(!smallMotion&&!slowMobile){
+      // A tapered glint on the near edge of the target, without extra particles.
+      ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.globalCompositeOperation="lighter";
+      ctx.globalAlpha=power*.85;
+      const span=(e.boss?31:21)*(1.45-power*.65);
+      ctx.beginPath();ctx.moveTo(-span*.62,0);ctx.lineTo(0,-3.7*power);
+      ctx.lineTo(span,0);ctx.lineTo(0,3.7*power);ctx.closePath();
+      ctx.fillStyle="#ffb86d";ctx.fill();
+      for(const side of [-1,1]){
+        ctx.beginPath();ctx.moveTo(3,side*2);ctx.lineTo(span*.84,side*span*.73);
+        ctx.lineTo(7,side*2);ctx.fillStyle="#fff4cc";ctx.fill();
+      }
+      ctx.restore();
+    }
+    weaponGlint(x,y,power*8,"#fff8da");
   }
   if(e.burn>0){
     const x=e.x+e.r*.55,y=e.y-size*.6;
@@ -3050,7 +3155,9 @@ function drawChamber(){
     if(x<camera.x-150||x>camera.x+W+150||y<camera.y-150||y>camera.y+H+150)continue;
     if(!node.visited&&chamber!==node)continue;
     const color=chambers[node.kind].color, size=node.kind==="gate"?80:58;
-    glow(x,y,140,color+"24");circle(x,y,size,color+"60",1.5);circle(x,y,size*.74,color+"52",1);
+    const mosaic=node.form==="landing"||node.form==="nave"||node.form==="cloister";
+    glow(x,y,140,color+(mosaic?"14":"24"));
+    if(!mosaic){circle(x,y,size,color+"60",1.5);circle(x,y,size*.74,color+"52",1)}
     ctx.textAlign="center";ctx.font="700 25px Georgia";ctx.fillStyle=color+"ab";
     ctx.fillText(chambers[node.kind].icon,x,y+8);
     if(node.cache&&node.done&&!node.claimed){glow(x,y,61,"#a1d2a051");circle(x,y,25,"#a1d2a0",2);ctx.fillStyle="#bce3ac";ctx.fillText("✚",x,y+8)}
