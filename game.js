@@ -520,7 +520,7 @@ function begin(){
   $("pause").focus({preventScroll:true});$("pause").blur();
 }
 function home(){
-  state="home";resetInput();closeModal();$("game").hidden=true;$("home").hidden=false;
+  state="home";guideFlight=null;resetInput();closeModal();$("game").hidden=true;$("home").hidden=false;
   if(touchUI){
     canvas.width=canvas.height=scenery.width=scenery.height=1;
     if(floor){floor.sceneryImage=null;invalidateScenery()}
@@ -1841,7 +1841,8 @@ const quarry=[
   [6,530,162,62],[182,532,119,56],[314,521,137,68],[464,525,128,78]
 ];
 
-function* paveWorld(p,atlas,level,area){
+function* paveWorld(p,atlas,level,area,map){
+  const courses=[];pavingJoints.set(map,courses);
   let seed=92747+level*1969;
   const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const color=["#77757f","#5486a1","#687e59","#8d6253","#95b4c8","#766896","#855868"][level];
@@ -1852,6 +1853,7 @@ function* paveWorld(p,atlas,level,area){
   const lastX=new Int32Array(quarry.length).fill(-900),lastY=new Int32Array(quarry.length).fill(-900);
   for(let row=0,y=0;y<bottom;row++){
     const h=Math.round(unit*(.8+.37*rnd()));
+    const joints=[];courses.push({y,h,joints});
     for(let x=-Math.round(rnd()*107);x<WORLD_W;){
       let k=Math.floor(rnd()*quarry.length);
       for(let skip=0;skip<quarry.length&&y-lastY[k]<unit*2.9&&Math.abs(x-lastX[k])<388;skip++)k=(k+11)%quarry.length;
@@ -1859,6 +1861,7 @@ function* paveWorld(p,atlas,level,area){
       const [u,v,a,b]=quarry[k],w=Math.round((.58*a+16)*(.9+.19*rnd()));
       const tilt=rnd(),chip=1+rnd()**3*4;
       if(x+w>left&&x<right&&y+h>top){
+        joints.push(x-.5);
         const dx=Math.floor(a*.11*tilt),dy=Math.floor((1-tilt)*b*.11);
         p.drawImage(atlas,u+dx,v+dy,a-dx,b-dy,x,y,w-.75,h-1.1);
         p.fillStyle=tilt<.5?"#090d191b":"#fbf3dc05";p.fillRect(x,y,w-1,h-1);
@@ -2369,7 +2372,7 @@ function* paintMaze(map,level,img,density,stone,relief){
   if(!pen||pen.isContextLost?.())return false;
   sceneryLeft=area.left;sceneryTop=area.top;
   pen.setTransform(density,0,0,density,-area.left*density,-area.top*density);
-  if(stone)yield* paveWorld(pen,stone,level,area);
+  if(stone)yield* paveWorld(pen,stone,level,area,map);
   else paintLandscape(pen,map,level,img);
   yield;
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
@@ -3784,6 +3787,188 @@ function drawEffects(actor){
 
   ctx.globalAlpha=1;
 }
+
+// Visual wayfinding is transient. Neither the stone joints nor a flight
+// belongs in a saved run or in the enemy pathfinding field.
+const pavingJoints=new WeakMap();
+let guideFlight=null;
+function guideRoute(map,room){
+  const origin=tileAt(room.x,room.y),steps=mapDistances(map,origin);
+  let goal=null,best=Infinity;
+  for(const other of map.nodes){
+    if(other.done)continue;
+    const d=steps[tileAt(other.x,other.y)];
+    if(d>=0&&d<best){best=d;goal=other}
+  }
+  if(!goal)return null;
+  // Backtrack the shortest open route to its first crossing. Picking by
+  // compass direction alone would sometimes point at a sealed shortcut.
+  const inside=k=>k%MAZE_COLS>=room.left&&k%MAZE_COLS<room.right&&
+    k>=room.top*MAZE_COLS&&k<room.bottom*MAZE_COLS;
+  let k=tileAt(goal.x,goal.y),gate;
+  const back=k=>[k-1,k+1,k-MAZE_COLS,k+MAZE_COLS].find(v=>steps[v]===steps[k]-1);
+  while(k!==origin){
+    const next=back(k);
+    if(next===undefined)return null;
+    // A doorway may have cut through a former corner. Such floor tiles
+    // have no room owner, so use the architectural boundary instead.
+    if(inside(next)&&!inside(k)){
+      const x=(next%MAZE_COLS+.5)*TILE,y=(Math.floor(next/MAZE_COLS)+.5)*TILE;
+      gate=map.entrances.find(e=>e.a===0?
+        k-next===e.sign&&e.x===x+e.sign*TILE/2&&Math.abs(e.y-room.y)<=2*TILE:
+        k-next===e.sign*MAZE_COLS&&e.y===y+e.sign*TILE/2&&Math.abs(e.x-room.x)<=2*TILE);
+    }
+    k=next;
+  }
+  if(!gate)return null;
+  const reverse=[{x:gate.x,y:gate.y}];
+  k=tileAt(gate.x-(gate.a===0?gate.sign*TILE/2:0),gate.y-(gate.a===0?0:gate.sign*TILE/2));
+  if(steps[k]<0)return null;
+  while(k!==origin){
+    reverse.push({x:(k%MAZE_COLS+.5)*TILE,y:(Math.floor(k/MAZE_COLS)+.5)*TILE});
+    k=back(k);
+    if(k===undefined)return null;
+  }
+  const points=[{x:room.x,y:room.y,d:0}];
+  let total=0;
+  // Long flights across clear flagstones, with turns only at solid obstacles.
+  for(let i=reverse.length-1;i>0;){
+    const a=points[points.length-1];
+    let j=0;
+    while(j<i-1&&!floorSight(map,a,reverse[j]))j++;
+    const b=reverse[j];
+    total+=Math.hypot(b.x-a.x,b.y-a.y);
+    points.push({x:b.x,y:b.y,d:total});i=j;
+  }
+  return {points,total,gate,goal};
+}
+
+function traceJoints(room,x,y,amount){
+  const rows=pavingJoints.get(floor);
+  if(!rows||!sceneryStone||!floor.sceneryScale||slowMobile)return;
+  const r=76;
+  const mask=ctx.createRadialGradient(x,y,3,x,y,r);
+  mask.addColorStop(0,"#fff4ae");mask.addColorStop(.52,"#ffab39b5");mask.addColorStop(1,"#ed851800");
+  ctx.save();ctx.globalAlpha=amount;ctx.beginPath();
+  // Exclude the bronze socket and the room's cut-outs from the light.
+  ctx.rect(room.left*TILE,room.top*TILE,(room.right-room.left)*TILE,(room.bottom-room.top)*TILE);
+  if(hasSeal(room)&&sceneryRelief){
+    const a=(room.form==="landing"?422:472)*.456;
+    ctx.moveTo(room.x+a,room.y);ctx.ellipse(room.x,room.y,a,a*.89,0,0,TAU);
+  }
+  ctx.clip("evenodd");ctx.beginPath();
+  for(const row of rows){
+    if(y+r<row.y||y-r>row.y+row.h)continue;
+    const v=row.y-.5;
+    const first=Math.floor((x-r)/TILE),last=Math.floor((x+r)/TILE);
+    for(let i=first;i<=last;i++){
+      if(floor.owners[tileAt((i+.5)*TILE,v)]!==room.number)continue;
+      ctx.moveTo(i*TILE,v);ctx.lineTo((i+1)*TILE,v);
+    }
+    for(const u of row.joints){
+      if(Math.abs(u-x)>r)continue;
+      const a=Math.floor(v/TILE),b=Math.floor((v+row.h)/TILE);
+      for(let i=a;i<=b;i++)if(floor.owners[tileAt(u,(i+.5)*TILE)]===room.number){
+        ctx.moveTo(u,Math.max(v,i*TILE));ctx.lineTo(u,Math.min(v+row.h,(i+1)*TILE));
+      }
+    }
+  }
+  ctx.lineWidth=3.6;ctx.strokeStyle=mask;ctx.globalAlpha=amount*.25;ctx.stroke();
+  ctx.lineWidth=1.15;ctx.globalAlpha=amount;ctx.stroke();ctx.restore();
+}
+// Beating, folding primaries and two swept tail feathers. The bird always
+// faces out of the room while hovering over the lit threshold.
+function cinderBird(x,y,heading,t,moving){
+  const beat=smallMotion?.7:Math.sin(t*(moving?19:13)),fold=(beat+1)*.5;
+  ctx.save();ctx.translate(x,y);ctx.rotate(heading);ctx.scale(1.24,1.24);
+  glow(0,0,39,"#ffae4285");
+  ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-14,-3);ctx.lineTo(-25,0);ctx.lineTo(-14,3);
+  ctx.closePath();ctx.fillStyle="#ffb441b8";ctx.fill();
+  for(const side of [-1,1]){
+    ctx.save();ctx.scale(1,side);ctx.rotate(.12-.32*fold);
+    const span=11+fold*13;
+    ctx.beginPath();ctx.moveTo(6,0);ctx.quadraticCurveTo(8,span*.56,-5+5*fold,span);
+    ctx.quadraticCurveTo(-5,span*.77,-11,span*.72);
+    ctx.lineTo(-7,span*.57);ctx.lineTo(-14,span*.43);
+    ctx.quadraticCurveTo(-8,span*.14,-7,0);ctx.closePath();
+    ctx.fillStyle="#ffbd52";ctx.fill();ctx.strokeStyle="#fff3a4";ctx.lineWidth=.85;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(2,span*.63);ctx.lineTo(-6,1);
+    ctx.fillStyle="#fff6be";ctx.fill();ctx.restore();
+  }
+  oval(0,0,10,3.2,"#fff7cf");oval(7,0,3.7,3.5,"#ffffe1");
+  ctx.beginPath();ctx.moveTo(8,-2);ctx.lineTo(15,0);ctx.lineTo(8,2);ctx.fillStyle="#ffe296";ctx.fill();
+  ctx.restore();
+}
+function drawGuide(){
+  const room=chamber;
+  if(!room?.done||floor.cleared>=floor.nodes.length||floor.bossDoor?.locked||foes.length||spawns.length){
+    guideFlight=null;return;
+  }
+  if(!guideFlight||guideFlight.room!==room||guideFlight.map!==floor||guideFlight.count!==floor.cleared||guideFlight.safe!==floor.safe){
+    guideFlight={map:floor,room,count:floor.cleared,safe:floor.safe,at:scene,route:guideRoute(floor,room)};
+  }
+  const route=guideFlight.route;
+  if(!route)return;
+  const {points,total,gate}=route,age=Math.max(0,scene-guideFlight.at);
+  const duration=clamp(total/172,1.65,2.8);
+  const t=smallMotion?0:age;
+  const progress=smallMotion?1:clamp((age-.12)/duration,0,1);
+  const distance=total*progress*progress*(3-2*progress);
+  let i=1;
+  while(i<points.length-1&&distance>points[i].d)i++;
+  const a=points[i-1],b=points[i],f=(distance-a.d)/Math.max(1,b.d-a.d);
+  const x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f;
+  const heading=progress<.98?Math.atan2(b.y-a.y,b.x-a.x):gate.a+(gate.sign<0?PI:0);
+  const light=smallMotion?1:clamp(age*4,0,1);
+  const arrive=clamp((progress-.68)/.32,0,1);
+  ctx.save();ctx.globalCompositeOperation="lighter";
+  if(progress<1)traceJoints(room,x,y,light);
+  if(arrive){
+    ctx.save();ctx.translate(gate.x,gate.y);ctx.rotate(gate.a);
+    const pulse=.72+.15*Math.cos(t*2.7);
+    ctx.globalAlpha=arrive*pulse;
+    glow(0,0,110,"#ffa32c68");
+    for(const side of [-1,1]){
+      const start=side*18,end=side*123;
+      const rim=ctx.createLinearGradient(0,start,0,end);
+      rim.addColorStop(0,"#ffed99");rim.addColorStop(.72,"#ffae4c88");rim.addColorStop(1,"#ffaf2400");
+      ctx.fillStyle=rim;ctx.fillRect(-6,start,2,end-start);ctx.fillRect(5,start,2,end-start);
+    }
+    ctx.restore();
+  }
+  const lift=21+Math.sin(t*3.6)*4+Math.sin(progress*PI)*12;
+  // On compact landscape screens a door can lie above the camera.
+  // Keep its guide below the HUD until the real sill comes into view.
+  const bx=clamp(x,camera.x+42,camera.x+W-42);
+  const by=clamp(y-lift,camera.y+(touchUI?138:110),camera.y+H-(touchUI?118:99));
+  ctx.globalAlpha=light;
+  glow(bx,by+9,51,"#ffc95657");
+  if(hasSeal(room)&&sceneryRelief&&progress<1&&!slowMobile){
+    const spot=Math.atan2(gate.y-room.y,gate.x-room.x);
+    const power=Math.sin(progress*PI);
+    ctx.save();ctx.translate(room.x,room.y);ctx.scale(1,.89);
+    ctx.globalAlpha=power*.8;ctx.lineCap="round";
+    const radius=(room.form==="landing"?422:472)*.382;
+    for(const side of [-1,1]){
+      const angle=spot+side*(1-progress)*PI;
+      ctx.beginPath();ctx.arc(0,0,radius,angle-.26,angle+.26);
+      ctx.strokeStyle="#f9ba4764";ctx.lineWidth=6;ctx.stroke();
+      ctx.lineWidth=1.8;ctx.strokeStyle="#fff0aa";ctx.stroke();
+      glow(Math.cos(angle)*radius,Math.sin(angle)*radius,27,"#ffb73ac2");
+    }
+    ctx.restore();
+  }
+  if(!smallMotion&&!slowMobile)for(let j=0;j<10;j++){
+    const u=(t*.94+j*.618)%1,r=12+u*(progress<1?72:26);
+    ctx.globalAlpha=light*(1-u)*.9;
+    oval(bx-Math.cos(heading)*r+Math.sin(t*3+j*8)*u*14,by-Math.sin(heading)*r+u*(j%2?21:-10),1.5-u,.93,"#ffe096");
+  }
+  ctx.globalAlpha=light*(arrive?.88:1);
+  ctx.globalCompositeOperation="source-over";
+  glow(bx,by,30,"#482206b3");
+  cinderBird(bx,by,heading,t,progress<1);
+  ctx.restore();
+}
 function drawChamber(){
   for(const node of floor.nodes){
     const {x,y}=node;
@@ -3930,6 +4115,7 @@ function draw(){
     if(e.boss)drawAscension(e,lightTime);
   }
   wetLight();
+  drawGuide();
   drawChamber();
   procession();
   drawThresholds();
