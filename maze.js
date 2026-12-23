@@ -381,6 +381,10 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
     pen.save();pen.beginPath();
     for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++)if(map.owners[tileIndex(x,y)]===n.number)pen.rect(x*TILE,y*TILE,TILE,TILE);
     pen.clip();
+    const rake=(n.flip>0?-.36:.36);
+    // With continuous stone, keep the passages and physical obstacles.
+    // The painted motifs and beams are for the fallback artwork.
+    if(!sculpted||n.form==="rift"){
     const lighting=pen.createRadialGradient(n.x,n.y,0,n.x,n.y,Math.min(w,h)*.48);
     lighting.addColorStop(0,tint+"14");lighting.addColorStop(1,tint+"00");
     pen.fillStyle=lighting;pen.fillRect(left,top,w,h);
@@ -468,6 +472,8 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
         }
         break;
     }
+    }
+    if(!sculpted){
     // Local grain stays fixed across repaints without advancing the encounter RNG.
     let grain=(n.tx*7127+n.ty*131+level*191+n.form.length)>>>0;
     const noise=()=>((grain=(Math.imul(grain,1664525)+1013904223)>>>0)/4294967296);
@@ -554,8 +560,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
     pen.restore();
     // Soft bands of light are baked once. Obstacle shadows point away from the clerestory.
     pen.save();pen.globalCompositeOperation="lighter";
-    if(sculpted)pen.globalAlpha=.32;
-    const rake=(n.flip>0?-.36:.36);
+
     pen.translate(n.x,top);pen.transform(1,0,rake,1,0,0);
     for(const d of [-2,-1,0,1,2]){
       const x=d*33-rake*h*.36;
@@ -564,6 +569,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
       pen.fillStyle=beam;pen.fillRect(x,0,d%2?10:26,h);
     }
     pen.restore();
+    }
     for(let j=n.top;j<n.bottom;j++)for(let i=n.left;i<n.right;i++){
       if(map.features[tileIndex(i,j)]!==1)continue;
       const px=i*TILE,py=(j+1)*TILE;

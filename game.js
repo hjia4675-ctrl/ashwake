@@ -195,7 +195,7 @@ function sfx(name,after=0){
 
 let state="home", W=1120,H=630, scale=1, dpr=1, ox=0, oy=0, last=0, visualTime=0, hudTime=0;
 let fieldLost=false, nextMobileDraw=0, mobileTime=0, slowMobile=false, cadenceFrames=0, lateFrames=0;
-const MOBILE_STEP=1/60, MOBILE_TERRAIN_SCALE=.5, MOBILE_DRAW_INTERVAL=1000/60;
+const MOBILE_STEP=1/60, MOBILE_TERRAIN_SCALE=1, MOBILE_DRAW_INTERVAL=1000/60;
 let relicInventoryReturn="fight";
 let player, stage=0, route="standard", kills=0, cleared=0, elapsed=0, acquired=[], foes=[], shots=[], orbs=[], debris=[], fx=[], floats=[], spawns=[], scene=0, bannerTimer=0, shake=0, hitStop=0, flash=0;
 let floor, chamber, nearby, descent, pincer=null, pulse=null, nextPulse=0, pulseIndex=0;
@@ -334,8 +334,8 @@ function resize(paint=true){
   }else{
     H=ratio<1?820:630;W=clamp(Math.round(H*ratio),480,1350);
   }
-  const budget=slowMobile?320000:600000;
-  const limit=touchUI?Math.min(slowMobile?1:1.25,Math.sqrt(budget/(width*height))):2;
+  const budget=slowMobile?320000:850000;
+  const limit=touchUI?Math.min(slowMobile?1:1.6,Math.sqrt(budget/(width*height))):2;
   dpr=Math.min(limit,devicePixelRatio||1);
   const pixelsWide=Math.max(1,Math.floor(width*dpr)), pixelsHigh=Math.max(1,Math.floor(height*dpr));
   if(canvas.width!==pixelsWide)canvas.width=pixelsWide;
@@ -511,7 +511,7 @@ function loadSprites(retry=false){
 function begin(){
   $("startLabel").textContent="开始远征";$("start").setAttribute("aria-busy","false");
   wakeAudio(); $("home").hidden=true;$("game").hidden=false;
-  slowMobile=false;cadenceFrames=lateFrames=mobileTime=nextMobileDraw=last=0;
+  slowMobile=false;terrainReduced=false;cadenceFrames=lateFrames=mobileTime=nextMobileDraw=last=0;
   resize(false);
   loadSprites(true);
   stage=0;kills=0;cleared=0;elapsed=0;descent=null;acquired=[];previousRelicOffer=[];lastAction="";player=makePlayer();enter("standard");
@@ -1724,120 +1724,109 @@ function invalidateScenery(){
   if(floor)floor.sceneryScale=0;
   terrainJob=null;sceneryRetryAt=0;
 }
-// A periodic relief field supplies the stone grain and rolling haze. Only those
-// two small textures are synthesized; the level uses its original world painting.
-function mineral(p,w,h,mist){
-  let s=98713;
-  const count=w*h,hill=new Float32Array(count),seed=new Float32Array(count);
-  for(let i=0;i<count;i++){s=(Math.imul(s,1664525)+1013904223)>>>0;seed[i]=s/4294967296-.5}
-  const mask=w-1;
-  for(let step=1;step<=w/4;step*=2){
-    const weight=mist?Math.sqrt(step):1+Math.log2(step)*.13;
-    for(let y=0;y<h;y++){
-      const v=y&-step,Y=((v+step*3)&mask)*w,V=((v+step*4)&mask)*w,b=(y-v)/step;
-      for(let x=0;x<w;x++){
-        const u=x&-step,U=(u+step)&mask,a=(x-u)/step;
-        const m=seed[Y+u]*(1-a)+seed[Y+U]*a,n=seed[V+u]*(1-a)+seed[V+U]*a;
-        hill[y*w+x]+=(m+(n-m)*b)*weight;
-      }
-    }
+// The source is a high lancet window. Its mullions cut one broad shaft
+// of light. The same projection continues across both the stone and the bronze.
+const skylight=["#ffbd68","#8af3ff","#c1f983","#ffae50","#c8e6ff","#c195ff","#ff7855"];
+function windowLight(q,w,h){
+  const fade=q.createLinearGradient(0,0,0,h);
+  fade.addColorStop(0,"#fff0");fade.addColorStop(.32,"#fffe");fade.addColorStop(.71,"#fffa");fade.addColorStop(1,"#fff0");
+  q.fillStyle=fade;
+  for(let i=-1;i<=1;i++){
+    const x=w/2+i*84,y=469-Math.abs(i)*56;
+    q.beginPath();q.moveTo(x-37,0);q.lineTo(x+37,0);q.lineTo(x+37,y-61);
+    q.quadraticCurveTo(x+36,y-26,x,y);q.quadraticCurveTo(x-36,y-26,x-37,y-61);
+    q.closePath();q.fill();
   }
-  const pixels=p.createImageData(w,h),rgba=pixels.data;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const i=y*w+x,q=i*4,t=hill[i];
-    if(mist){
-      const r=(x/w-.5)**2+(y/h-.5)**2;
-      rgba[q]=rgba[q+1]=rgba[q+2]=255;
-      rgba[q+3]=Math.max(0,1-4*r)**2*(126+24*t);
-    }else{
-      const slope=hill[((y+1)&mask)*w+((x+1)&mask)]-t;
-      const quartz=Math.max(0,slope-.37)*117;
-      const v=115+t*34+slope*48+quartz;
-      rgba[q]=v;rgba[q+1]=v+2;rgba[q+2]=v+4;rgba[q+3]=255;
-    }
-  }
-  p.putImageData(pixels,0,0);
+  q.globalCompositeOperation="destination-out";q.fillStyle="#000";
+  q.fillRect(0,247,w,8);q.fillRect(0,344,w,5);
 }
-const skylight=["#ffb449","#8af3ff","#c1f983","#ffae50","#c8e6ff","#c195ff","#ff5750"];
-// A single feathered architectural shadow stamp shared by all seven floors.
-function archShadow(p,w,h){
-  p.translate(w/2,h/2);
-  p.fillStyle="#080718";p.strokeStyle="#080718";
-  for(let i=-2;i<=2;i++){
-    const x=i*86;
-    p.fillRect(x-6,-38,12,245);
-    p.beginPath();p.moveTo(x,-37);p.quadraticCurveTo(x,-92,x+43,-132);
-    p.quadraticCurveTo(x+86,-92,x+86,-37);p.lineWidth=10;p.stroke();
-    p.beginPath();p.arc(x,-106,22,0,TAU);p.lineWidth=6;p.stroke();
-    p.fillRect(x-11,-49,22,12);
-  }
-  p.fillRect(-230,24,460,12);p.fillRect(-230,42,460,3);
-  p.fillRect(-230,-205,460,50);
-  const fade=p.createRadialGradient(0,-22,69,0,0,200);
-  fade.addColorStop(0,"#000c");fade.addColorStop(.64,"#0006");fade.addColorStop(1,"#0000");
-  p.globalCompositeOperation="destination-in";p.fillStyle=fade;p.fillRect(-w/2,-h/2,w,h);
-}
-function finishStone(pen,level,map,density){
-  const k=touchUI?128:256,grain=scenicPlate("grain",k,k,(p,w,h)=>mineral(p,w,h,false));
-  if(!grain)return;
-  pen.save();
+function finishStone(p,level,map){
+  const stamp=scenicPlate("lancets",320,500,windowLight);
   const light=skylight[level];
-  const arches=scenicPlate("clerestory",400,400,archShadow);
-  for(const n of map.nodes){
-    const sx=n.x+n.flip*(n.right-n.left)*TILE*.265,sy=n.y+(n.number*79%169-54);
-    pen.save();pen.translate(n.x,n.y);
-    pen.transform(n.flip,0,-n.flip*.58,.84,0,0);
-    const span=Math.min(423,(n.right-n.left)*TILE*.49);
-    pen.scale(1,.93);
-    pen.beginPath();pen.ellipse(0,0,span,span*.86,0,0,TAU);
-    const soft=pen.createRadialGradient(0,0,15,0,0,span*.9);
-    soft.addColorStop(0,"#08061967");soft.addColorStop(.7,"#0402124a");soft.addColorStop(1,"#06021300");
-    pen.fillStyle=soft;pen.fill();
-    if(arches){
-      // Offset the penumbra in the cached terrain pass only.
-      for(let i=-1;i<=1;i++){
-        pen.globalAlpha=i===0?.24:.15;
-        pen.drawImage(arches,-span-99+i*5,-339-i*4,572,683);
-      }
+  if(level!==lightLevel){
+    scenicPlates.delete("slanted-light");lightLevel=level;
+  }
+  const lit=stamp&&scenicPlate("slanted-light",320,500,(q,w,h)=>{
+    for(const [s,alpha] of [[9,.1],[4,.13],[0,.35]]){
+      q.globalAlpha=alpha;
+      for(const dx of s?[-s,s]:[0])q.drawImage(stamp,dx,s*.46);
     }
-    pen.restore();
-    const fall=pen.createRadialGradient(sx,sy,16,sx,sy,311);
-    fall.addColorStop(0,light+"50");fall.addColorStop(.32,light+"29");fall.addColorStop(1,light+"00");
-    pen.fillStyle=fall;pen.fillRect(sx-312,sy-312,624,624);
+    q.globalAlpha=1;q.globalCompositeOperation="source-in";q.fillStyle=light;q.fillRect(0,0,w,h);
+  });
+  for(const n of map.nodes){
+    const sign=n.flip;
+    p.save();p.translate(n.x,n.y);
+    const pool=p.createRadialGradient(0,0,77,0,0,368);
+    pool.addColorStop(0,"#0d0b1900");pool.addColorStop(.66,"#09091834");pool.addColorStop(1,"#07061300");
+    p.fillStyle=pool;p.fillRect(-370,-370,740,740);
+    p.scale(sign,1);
+    const fall=p.createRadialGradient(144,-102,12,144,-102,314);
+    fall.addColorStop(0,light+"4f");fall.addColorStop(.62,light+"17");fall.addColorStop(1,light+"00");
+    p.globalCompositeOperation="soft-light";p.fillStyle=fall;p.fillRect(-171,-417,630,630);
+    if(lit){
+      p.transform(1,0,-.64,1,0,0);
+      p.globalAlpha=n.form==="nave"?.27:.52;
+      p.globalCompositeOperation="overlay";p.drawImage(lit,-37,-349,299,556);
+      p.globalAlpha=n.form==="nave"?.125:.26;
+      p.globalCompositeOperation="lighter";p.drawImage(lit,-37,-349,299,556);
+    }
+    p.restore();
   }
-  pen.scale(1/density,1/density);
-  const material=pen.createPattern(grain,"repeat");
-  if(material){
-    pen.fillStyle=material;pen.globalCompositeOperation="overlay";pen.globalAlpha=touchUI?.22:.28;
-    pen.fillRect(0,0,WORLD_W*density,WORLD_H*density);
-  }
-  pen.restore();
 }
+let lightLevel=-1;
+
 // The atlas is optional. A failed or late request leaves the painted floor usable.
 function masonryAtlas(){
   const a=art.bellstone;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-function paveWorld(p,atlas,level){
-  // World coordinates continue through thresholds. Reflect alternating strips
-  // at the joints to keep both horizontal and vertical seams continuous.
-  const w=[482,540,452,411,564,496,535][level],h=w*.85;
-  p.save();
-  p.globalAlpha=[.69,.51,.54,.61,.46,.55,.62][level];
-  for(let j=0;j*h<WORLD_H;j++){
-    const sy=j%2?-1:1;
-    for(let i=0;i*w<WORLD_W;i++){
-      p.save();p.translate(i*w+(i%2?w:0),j*h+(j%2?h:0));p.scale(i%2?-1:1,sy);
-      p.drawImage(atlas,5,67,618,527,-.5,-.5,w+1,h+1);
-      p.restore();
+// World-aligned courses of quarried stone. Each source rectangle is a
+// single slab from the stone atlas; no room crops, reflections or crossfades.
+const quarry=[
+  [114,5,171,56],[294,6,146,61],[448,4,118,59],
+  [60,66,152,65],[220,74,187,61],[417,72,109,63],[534,68,88,61],
+  [5,140,156,64],[172,145,161,62],[342,146,201,75],
+  [86,218,173,70],[270,235,239,51],[523,219,99,65],
+  [32,298,191,56],[235,296,262,67],[507,295,115,65],
+  [5,368,159,68],[177,369,98,68],[286,376,147,62],[444,376,112,62],
+  [36,450,77,58],[123,450,228,63],[366,452,104,58],[484,450,136,63],
+  [6,530,162,62],[182,532,119,56],[314,521,137,68],[464,525,128,78]
+];
+
+function* paveWorld(p,atlas,level,area){
+  let seed=92747+level*1969;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const color=["#77757f","#5486a1","#687e59","#8d6253","#95b4c8","#766896","#855868"][level];
+  const {left,top,right,bottom}=area;
+  p.fillStyle="#100f17";p.fillRect(left,top,right-left,bottom-top);
+  const unit=[49,56,47,45,60,54,51][level];
+  for(let row=0,y=0;y<bottom;row++){
+    const h=Math.round(unit*(.89+.22*rnd()));
+    let last=-1;
+    for(let x=-Math.round(rnd()*107);x<WORLD_W;){
+      let k=Math.floor(rnd()*quarry.length);
+      if(k===last)k=(k+17)%quarry.length;
+      last=k;
+      const [u,v,a,b]=quarry[k],w=Math.round((.58*a+16)*(.9+.19*rnd()));
+      const tilt=rnd(),chip=1+rnd()**3*4;
+      if(x+w>left&&x<right&&y+h>top){
+        p.drawImage(atlas,u,v,a,b,x,y,w-.65,h-.9);
+        p.fillStyle=tilt<.5?"#090d191b":"#fbf3dc05";p.fillRect(x,y,w-1,h-1);
+        // A grazing highlight breaks along the chipped upper edge.
+        p.fillStyle=tilt<.5?"#e6dfcf2c":"#efddc94d";p.fillRect(x+chip,y,w-2*chip,.96);
+        p.fillStyle="#100e1a72";p.fillRect(x,y+1,1.6,h-2);p.fillRect(x,y+h-2,w,1.5);
+        p.beginPath();p.moveTo(x,y);p.lineTo(x+chip*1.7,y);p.lineTo(x+chip,y+chip*.48);
+        p.lineTo(x,y+chip*1.24);p.fill();
+      }
+      x+=w;
     }
+    y+=h;
+    if(touchUI&&row%12===11)yield;
   }
-  p.globalAlpha=1;
-  p.globalCompositeOperation="overlay";
-  p.fillStyle=["#9f663d57","#307ab88c","#618c4888","#c9501d69","#849dcc96","#8753c580","#aa352879"][level];
-  p.fillRect(0,0,WORLD_W,WORLD_H);
-  p.restore();
+  p.save();p.globalCompositeOperation="overlay";p.fillStyle=color+"be";
+  p.fillRect(left,top,right-left,bottom-top);p.restore();
 }
+
 function cutAbyss(p,map,level){
   // Mask only non-walkable runs. Internal pillars and fissures retain a floor.
   p.beginPath();
@@ -1854,236 +1843,73 @@ function cutAbyss(p,map,level){
   }
   p.clip();
   p.clearRect(0,0,WORLD_W,WORLD_H);
-  p.fillStyle=["#200e1644","#07265340","#112d2042","#46140867","#43516b31","#29164955","#3908195b"][level];
-  p.fillRect(0,0,WORLD_W,WORLD_H);
+
 }
 // Nine independent 418px panels. Only the current floor's masks are retained.
 function reliefAtlas(){
   const a=art.reliquary;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-let reliefLevel=-1;
-// Carve the material in atlas coordinates once per floor. The difference of
-// two offset samples gives signed relief in a neutral-grey overlay, without
-// reading back pixels (also works on an offline, origin-tainted canvas).
-function chiselSurface(p,atlas,u,v,sw,sh,size,level,seal){
-  const normal=scenicPlate("stone-normal",414,414,()=>{});
-  const q=normal?.getContext("2d");
-  if(q&&!q.isContextLost?.()){
-    q.save();
-    q.drawImage(atlas,u,v,sw,sh,0,0,size,size);
-    q.globalCompositeOperation="difference";q.fillStyle="white";q.fillRect(0,0,size,size);
-    q.globalCompositeOperation="source-over";q.globalAlpha=.5;
-    q.drawImage(atlas,u,v,sw,sh,1.4,-1.9,size,size);
-    q.restore();
-    p.save();p.globalCompositeOperation="overlay";p.globalAlpha=seal?.83:.64;
-    p.drawImage(normal,2,2,size-4,size-4,2,2,size-4,size-4);p.restore();
-  }
-  if(!seal)return;
-  // Each voussoir gets its own chipped joints, lip, contact shadow and tilt.
-  // Work in material space so neither the seams nor the chips swim with the view.
-  let seed=72951+level*331;
-  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const wild=level===2||level===3||level===4;
-  p.save();p.translate(207,207);p.lineJoin="round";p.lineCap="round";
-  const r0=[116,110,93,77,126,108,122][level],r1=wild?166:171;
-  const rings=[r0,r1,242],segments=[wild?12:16,wild?17:22];
-  const outline=(r,a)=>r+(wild?6:1.1)*(Math.sin(a*5+level+r)+.38*Math.sin(17*a+r));
-  const point=(r,a)=>[Math.cos(a)*r,Math.sin(a)*r];
-  for(let row=0;row<2;row++){
-    const count=segments[row],step=TAU/count,delta=.11*level+row*.17;
-    const edges=Array.from({length:count},(_,i)=>delta+step*(i+(rnd()-.5)*(wild?.54:.21)));
-    edges.push(edges[0]+TAU);
-    for(let i=0;i<count;i++){
-      const a=edges[i],b=edges[i+1];
-      const near=rings[row],far=rings[row+1],lift=.6+1.5*rnd();
-      const points=[];
-      for(const s of [0,1]){
-        const r=s?far:near;
-        for(let j=0;j<=8;j++){
-          const t=j/8,angle=a+(b-a)*(s?1-t:t);
-          const chip=rnd()<.11?rnd()*3:rnd()*.68;
-          points.push(point(outline(r,angle)+(s?-1:1)*(.28+chip),angle));
-        }
-        const angle=s?a:b;
-        for(let j=1;j<6;j++){
-          const t=s?1-j/6:j/6,r=near+(far-near)*t;
-          points.push(point(r,angle+(s?1:-1)*(.35+rnd()**3*(wild?4:1.9))/r));
-        }
-      }
-      const trace=()=>{
-        p.beginPath();p.moveTo(...points[0]);
-        for(let j=1;j<points.length;j++)p.lineTo(...points[j]);
-        p.closePath();
-      };
-      // Under a lifted fragment the recess is darker and offset downhill.
-      if(lift>1.55){
-        p.save();p.translate(-1.7,2.5);trace();p.strokeStyle="#08050e92";p.lineWidth=2.8;p.stroke();p.restore();
-      }
-      trace();
-      p.fillStyle=lift>1.38?"#fff3cd0b":"#07051425";p.fill();
-      p.strokeStyle="#07031142";p.lineWidth=3.3;p.stroke();
-      p.strokeStyle="#04020bb0";p.lineWidth=1.03;p.stroke();
-      p.save();p.clip();
-      p.translate(-lift*.75,lift);
-      trace();
-      p.lineWidth=lift*.93;p.strokeStyle="#080413ad";p.stroke();
-      p.translate(lift*1.5,-lift*2);
-      trace();p.strokeStyle=skylight[level]+(wild?"49":"74");p.lineWidth=.96;p.stroke();
-      p.restore();
-      if(!wild&&row===0){
-        // Short tarnished edges stop at the broken ends of each slab.
-        const r=far-2.3;
-        const flute=(dy,width,ink)=>{
-          p.beginPath();p.arc(0,dy,r,a+.013,b-.016);
-          p.strokeStyle=ink;p.lineWidth=width;p.stroke();
-        };
-        flute(2.9,4.1,"#07030db0");
-        flute(0,2.9,bankTones[level]+"cf");
-        flute(-.8,.94,skylight[level]+(i%3?"ad":"68"));
-        const k=a+.026,px=Math.cos(k)*(r-4),py=Math.sin(k)*(r-4);
-        p.fillStyle="#06030dcf";p.beginPath();p.arc(px,py,1.8,0,TAU);p.fill();
-        p.fillStyle=skylight[level]+"cc";p.beginPath();p.arc(px+.33,py-.5,.96,0,TAU);p.fill();
-      }
-      if(row===0&&i%3===1){
-        let r=near+1,angle=a;
-        p.beginPath();p.moveTo(...point(r,angle));
-        for(let j=0;j<7;j++){
-          r-=rnd()*5+1;angle+=(rnd()-.5)*.085;
-          p.lineTo(...point(r,angle));
-        }
-        p.lineWidth=.83;p.strokeStyle="#090512ad";p.stroke();
-      }
-    }
-  }
-  p.restore();
-}
-function reliefPanel(atlas,level,section){
-  if(level!==reliefLevel){
-    for(const key of ["seal","north","east","west","sill","incandescence"])scenicPlates.delete(key);
-    reliefLevel=level;
-  }
-  // Spread different fragments of the relief across the side chambers. Fade
-  // to the continuous stone underneath well before the next threshold.
-  const size=section==="seal"?414:272;
-  return scenicPlate(section,size,size,(p,w,h)=>{
-    const x=418*(level%3)+2,y=418*Math.floor(level/3)+2;
-    const [u,v,a,b]=section==="seal"?[0,0,414,414]:
-      section==="sill"?(level===0||level===1||level===4||level===6?[0,242,182,172]:[232,0,182,172]):
-      section==="north"?[12,0,390,205]:section==="east"?[224,95,190,319]:[0,110,190,304];
-
-    p.drawImage(atlas,x+u,y+v,a,b,0,0,w,h);
-    chiselSurface(p,atlas,x+u,y+v,a,b,w,level,section==="seal");
-    p.globalCompositeOperation="destination-in";
-    const edge=section==="seal"?.14:.26;
-    for(const vertical of [true,false]){
-      const fade=p.createLinearGradient(0,0,vertical?0:w,vertical?h:0);
-      for(const [s,c] of [[0,"#0000"],[edge*.43,"#0006"],[edge,"#000"],[1-edge,"#000"],[1-edge*.43,"#0006"],[1,"#0000"]])fade.addColorStop(s,c);
-      p.fillStyle=fade;p.fillRect(0,0,w,h);
-    }
-  });
-}
+let reliefLevel=-1,sealStone=null;
 function hasSeal(n){return n.form==="landing"||n.form==="nave"}
 function paintReliefs(p,atlas,level,map){
-  const seal=reliefPanel(atlas,level,"seal");
-  if(!seal)return false;
-  for(const n of map.nodes){
-    const w=(n.right-n.left)*TILE,h=(n.bottom-n.top)*TILE;
-    p.save();p.translate(n.x,n.y);
-    if(hasSeal(n)){
-      p.globalAlpha=n.form==="landing"?.98:.8;
-      p.drawImage(seal,-w/2,-h/2,w,h);
-      if(n.form==="nave"&&(level===3||level===6)){
-        const shade=p.createRadialGradient(0,0,64,0,0,w*.5);
-        shade.addColorStop(0,"#0c0716a0");shade.addColorStop(.63,"#0e091e76");shade.addColorStop(1,"#09082100");
-        p.fillStyle=shade;p.fillRect(-w/2,-h/2,w,h);
+  const sourceStone=masonryAtlas();
+  if(reliefLevel!==level||sealStone!==sourceStone){
+    scenicPlates.delete("seal");reliefLevel=level;sealStone=sourceStone;
+  }
+  // One recessed carving at each end of the expedition. Keep the image
+  // within the native resolution; the metal and the shadow are geometric.
+  const seal=scenicPlate("seal",544,544,(q,w,h)=>{
+    const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
+    q.translate(272,272);
+    const dark="#0a0a12",metal=["#bc8c50","#74a9b6","#998755","#a26638","#99aabf","#bc99a7","#b36c49"][level];
+    const brass=q.createLinearGradient(-146,-157,152,164);
+    ["#48322b",metal,"#fce9bc","#73533c","#33262a",metal,"#d1b589","#382831"].forEach((c,i)=>brass.addColorStop(i/7,c));
+    const disk=(r,ink,dy=0)=>{
+      q.beginPath();q.arc(0,dy,r,0,TAU);q.fillStyle=ink;q.fill();
+    };
+    const seat=q.createRadialGradient(-3,5,223,-3,5,262);
+    seat.addColorStop(0,"#060611f2");seat.addColorStop(.53,"#0808139a");seat.addColorStop(1,"#08071500");
+    disk(260,seat);
+    disk(249,"#110f15");disk(246,"#322c2c");
+    // Cut the socket from the same blocks as the paving. The masonry
+    // bears the light, and the image sits below its inner bevel.
+    const stone=masonryAtlas();
+    for(let i=0;i<20;i++){
+      const a=i*TAU/20,b=(i+1)*TAU/20-.006;
+      q.beginPath();q.arc(0,0,246,a,b);q.arc(0,0,204,b,a,true);q.closePath();
+      q.fillStyle="#504a44";q.fill();
+      if(stone){
+        q.save();q.clip();q.rotate((a+b)/2+PI*.5);
+        const [sx,sy,sw,sh]=quarry[(i*11+level)%quarry.length];
+        q.drawImage(stone,sx,sy,sw,sh,-41,-247,82,48);
+        q.restore();
       }
-    }else{
-      const strip=reliefPanel(atlas,level,["north","east","west"][n.number-2]);
-      if(strip){
-        p.scale(n.flip,1);p.globalAlpha=.68;
-        if(n.number===2)p.drawImage(strip,-w/2,-h/2,w,h*.78);
-        else p.drawImage(strip,n.number===3?-.21*w:-w/2,-h/2,w*.71,h);
+      q.strokeStyle="#0c0910ed";q.lineWidth=1.7;q.stroke();
+      q.beginPath();q.arc(0,0,244,a+.007,b-.007);q.lineWidth=1.65;q.strokeStyle=brass;q.stroke();
+      if(i%5===0){
+        q.save();q.rotate(a);
+        q.fillStyle="#151010";q.fillRect(205,-6,40,12);
+        q.fillStyle=metal;q.fillRect(207,-4,36,7);q.fillStyle="#ffe6ae";q.fillRect(207,-4,36,1);q.restore();
       }
     }
-    p.restore();
-  }
-  // Continue the same physical material through both mouths of each bridge.
-  // This runs before the abyss cutout, so angled routes retain their silhouette.
-  const fascia=reliefPanel(atlas,level,"sill");
-  if(fascia)for(const gate of map.entrances){
-    p.save();p.translate(gate.x,gate.y);p.rotate(gate.a);p.scale(gate.sign,1);
-    p.rotate(Math.PI/2);p.globalAlpha=.54;
-    p.drawImage(fascia,-155,-134,310,276);
-    p.restore();
-  }
-  if(!smallMotion&&!slowMobile){
-    // Isolate the most reflective material once. No pixel readback or
-    // per-frame canvas filters, including for local/offline games.
-    scenicPlate("incandescence",188,188,(q,w,h)=>{
-      q.fillStyle="#000";q.fillRect(0,0,w,h);
-      q.drawImage(seal,0,0,w,h);
-      q.globalCompositeOperation="multiply";
-      for(let i=0;i<2;i++)q.drawImage(seal,0,0,w,h);
-    });
+    disk(212,dark);disk(209,brass);disk(206,"#352423");disk(201,dark);
+
+    q.save();q.beginPath();q.arc(0,0,197,0,TAU);q.clip();
+    q.drawImage(atlas,u,v,414,414,-204,-204,408,408);
+    const bevel=q.createRadialGradient(4,-6,121,4,-6,205);
+    bevel.addColorStop(0,"#0b101c2d");bevel.addColorStop(.64,"#0a0c184f");bevel.addColorStop(.96,"#070711c5");bevel.addColorStop(1,"#04040bf4");
+    disk(207,bevel);q.restore();
+  });
+  if(!seal)return false;
+  for(const n of map.nodes)if(hasSeal(n)){
+    const d=n.form==="landing"?422:472;
+    p.save();p.globalAlpha=n.form==="nave"?.84:1;
+    p.drawImage(seal,n.x-d*.5,n.y-d*.445,d,d*.89);p.restore();
   }
   return true;
 }
-// A small travelling lobe selects which bevels face the player and the
-// high windows. Bright metal, water and ice reflect more than stone.
-function rakeLight(n,light,w,h,t){
-  if(!inView(n.x,n.y,350))return;
-  const sheen=scenicPlate("polish",168,168,()=>{});
-  const p=sheen?.getContext("2d");
-  if(!p||p.isContextLost?.())return;
-  const u=clamp((player.x-n.x)/w,-.65,.65),v=clamp((player.y-n.y)/h,-.65,.65);
-  const x=84+u*136+n.flip*24+Math.sin(t*.72)*14,y=82+v*118+Math.cos(t*.56)*9;
-  p.save();p.globalCompositeOperation="copy";p.drawImage(light,0,0,168,168);
-  p.globalCompositeOperation="destination-in";
-  p.translate(x,y);p.rotate(-.65*n.flip);p.scale(.5,1.32);
-  const g=p.createRadialGradient(0,0,3,0,0,81);
-  g.addColorStop(0,"#fff");g.addColorStop(.48,"#fff7");g.addColorStop(1,"#fff0");
-  p.fillStyle=g;p.fillRect(-420,-420,840,840);p.restore();
-  ctx.globalAlpha=(n.form==="nave"?.38:.84)*[.85,.83,.48,.26,.67,.86,.38][stage];
-  ctx.drawImage(sheen,-w/2,-h/2,w,h);
-}
-function animateRelief(n,t){
-  const light=scenicPlates.get("incandescence");
-  if(!light||reliefLevel!==stage||!sceneryRelief||!floor.sceneryScale||smallMotion||!hasSeal(n))return;
-  const w=(n.right-n.left)*TILE,h=(n.bottom-n.top)*TILE;
-  const beat=Math.sin(t*2.1+n.x*.01),hot=stage===3||stage===6;
-  ctx.save();ctx.translate(n.x,n.y);ctx.globalCompositeOperation="lighter";
-  ctx.globalAlpha=(n.form==="nave"?.43:1)*(hot?.31+.10*beat+.04*Math.sin(t*7):.19+.09*beat);
-  const wave=stage===1?Math.sin(t*2.6)*3:0;
-  ctx.drawImage(light,-w/2+wave,-h/2+wave*.55,w,h);
-  rakeLight(n,light,w,h,t);
-  ctx.globalAlpha=1;
-  if(stage===0||stage===4){
-    // Raking glints along feathers or ice fractures.
-    const glints=stage===0?[[.28,.26],[.62,.38],[.77,.22],[.51,.62],[.39,.32]]:
-      [[.42,.42],[.66,.57],[.25,.69],[.57,.27],[.8,.37]];
-    for(let i=0;i<glints.length;i++){
-      const f=Math.max(0,Math.sin(t*1.54+i*2.51))**14;
-      if(f<.04)continue;
-      const x=(glints[i][0]-.5)*w,y=(glints[i][1]-.5)*h;
-      ctx.globalAlpha=f;glow(x,y,38,stage===0?"#ffab378a":"#9adaffac");
-      oval(x,y,12*f,.65,"#fff5decd");oval(x,y,.8,5*f,"#ffffffc5");
-    }
-  }else if(stage===2){
-    for(let i=0;i<9;i++){
-      const a=t*.23+i*2.4,x=Math.cos(a)*w*.36,y=Math.sin(a*2.5)*h*.37;
-      ctx.globalAlpha=.6+.36*Math.sin(t*1.9+i);
-      glow(x,y,19,"#23edca98");oval(x,y,1.5,1.5,"#b9fff1");
-    }
-  }else if(stage===5||stage===6){
-    // The corona and the orrery have different centres within the artwork.
-    const eclipse=stage===6,a=t*(eclipse?.44:.29);
-    const x=w*(eclipse?.18:.32)*Math.cos(a),y=h*((eclipse?-.167:-.084)+(eclipse?.18:.32)*Math.sin(a));
-    glow(x,y,eclipse?93:54,eclipse?"#ff3715b2":"#b778ffaa");
-    glow(x,y,17,eclipse?"#ffbc31ed":"#ffeaffeb");
-  }
-  ctx.restore();
-}
+
 // An open arcade between the player and the far skyline. The span follows
 // its own depth plane. Its feet project toward the vanishing point below.
 function abyssBay(p,w,h){
@@ -2183,6 +2009,8 @@ function distantCity(atlas){
     }
   }
   ctx.restore();
+  ctx.fillStyle=["#190c163b","#07265336","#112d2033","#46140855","#43516b31","#29164955","#3908194f"][stage];
+  ctx.fillRect(camera.x,camera.y,W,H);
 }
 function retainingWall(p,a,level,bank,facade){
   const {side,x,y,len}=bank,c=spiritColors[level],rear=side===0,front=side===2;
@@ -2443,20 +2271,40 @@ function* buildStoneEdges(p,a,map,level,banks){
   }
 }
 
+// Do not allocate the empty outer thirds of the map at device density.
+// Include the projecting piers, the rear of the vaults and the full drop.
+let sceneryLeft=0,sceneryTop=0,terrainReduced=false;
+function terrainBounds(map,stone){
+  if(!stone)return {left:0,top:0,right:WORLD_W,bottom:WORLD_H};
+  let left=WORLD_W,top=WORLD_H,right=0,bottom=0;
+  for(const n of map.nodes){
+    left=Math.min(left,n.left*TILE);top=Math.min(top,n.top*TILE);
+    right=Math.max(right,n.right*TILE);bottom=Math.max(bottom,n.bottom*TILE);
+  }
+  return {left:Math.max(0,left-156),top:Math.max(0,top-216),
+    right:Math.min(WORLD_W,right+156),bottom:Math.min(WORLD_H,bottom+304)};
+}
+function terrainDensity(){
+  if(!masonryAtlas()||terrainReduced)return touchUI?.5:1;
+  return touchUI?MOBILE_TERRAIN_SCALE:1.5;
+}
 function* paintMaze(map,level,img,density,stone,relief){
-  const width=WORLD_W*density,height=WORLD_H*density;
+  const area=terrainBounds(map,stone);
+  const width=Math.ceil((area.right-area.left)*density),height=Math.ceil((area.bottom-area.top)*density);
   if(scenery.width!==width)scenery.width=width;
   if(scenery.height!==height)scenery.height=height;
   const pen=scenery.getContext("2d",{alpha:true}), color=spiritColors[level];
   if(!pen||pen.isContextLost?.())return false;
-  pen.setTransform(density,0,0,density,0,0);
-  paintLandscape(pen,map,level,img);
-  if(stone)paveWorld(pen,stone,level);
+  sceneryLeft=area.left;sceneryTop=area.top;
+  pen.setTransform(density,0,0,density,-area.left*density,-area.top*density);
+  if(stone)yield* paveWorld(pen,stone,level,area);
+  else paintLandscape(pen,map,level,img);
   yield;
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
   if(sculpted)yield;
-  finishStone(pen,level,map,density);
+  finishStone(pen,level,map);
   yield;
+
   const banks=landscapeBanks(map);
   if(stone)yield* buildStoneEdges(pen,stone,map,level,banks);
   else for(let i=0;i<banks.length;i++){
@@ -2483,14 +2331,14 @@ function advanceScenery(map,level,img,density){
   if(!result.done)return;
   terrainJob=null;
   if(result.value){map.sceneryImage=img;map.sceneryScale=density;sceneryStone=stone;sceneryRelief=relief}
-  else sceneryRetryAt=Date.now()+750;
+  else{terrainReduced=true;sceneryRetryAt=Date.now()+750}
 }
 function prepareScenery(map,level,img,density){
   if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img&&sceneryStone===masonryAtlas()&&sceneryRelief===reliefAtlas())||Date.now()<sceneryRetryAt)return;
   try{
     advanceScenery(map,level,img,density);
   }catch{
-    terrainJob=null;map.sceneryScale=0;sceneryRetryAt=Date.now()+750;
+    terrainJob=null;map.sceneryScale=0;terrainReduced=true;sceneryRetryAt=Date.now()+750;
   }
 }
 function startExpedition(){
@@ -2522,92 +2370,47 @@ function drawArena(){
   const entry=stage===0&&touchUI?requestArt("openingArena"):null;
   const preview=entry?.complete&&entry.naturalWidth?entry:null;
   const img=image.complete&&image.naturalWidth?image:preview;
-  const density=touchUI?MOBILE_TERRAIN_SCALE:1;
+  const density=terrainDensity();
   prepareScenery(floor,stage,img,density);
   if(!sceneryLost&&floor.sceneryScale===density){
     try{
       if(sceneryStone)distantCity(sceneryStone);
-      ctx.drawImage(scenery,camera.x*density,camera.y*density,W*density,H*density,camera.x,camera.y,W,H);
+      ctx.drawImage(scenery,(camera.x-sceneryLeft)*density,(camera.y-sceneryTop)*density,W*density,H*density,camera.x,camera.y,W,H);
       return;
     }catch{
-      floor.sceneryScale=0;sceneryRetryAt=Date.now()+750;
+      floor.sceneryScale=0;terrainReduced=true;sceneryRetryAt=Date.now()+750;
     }
   }
   drawBasicTerrain(preview??img);
 }
-const tintLight=["#ffc68c","#72ccff","#b8f396","#ff9b48","#cbe4ff","#c09bff","#ff8455"];
-let glassTint="";
-function drawGlass(n,color,time){
-  const side=n.flip,x=n.x+side*(n.right-n.left)*TILE*.265,y=n.y+(n.number*79%169-54);
-  if(!inView(x,y,335))return;
-  const sky=skylight[stage],bright=stage===3||stage===6,stars=stage===5;
-  if(glassTint!==color){
-    for(const key of ["glass","rays","vapour"])scenicPlates.delete(key);
-    glassTint=color;
-  }
-  const fog=scenicPlate("vapour",128,128,(p,w,h)=>{
-    mineral(p,w,h,true);p.globalCompositeOperation="source-in";p.fillStyle=sky;p.fillRect(0,0,w,h);
-  });
-  const glass=scenicPlate("glass",350,320,p=>{
-    p.translate(175,157);
-    const pool=p.createRadialGradient(0,0,0,0,0,159);
-    pool.addColorStop(0,sky+"8f");pool.addColorStop(.61,sky+"42");pool.addColorStop(1,sky+"00");
-    p.fillStyle=pool;p.fillRect(-160,-160,320,320);
-    // Broken lancet panes, a moonlit tracery or the fissures of the forge.
-    const count=bright?17:stars?8:12;
-    for(let i=0;i<count;i++){
-      p.rotate(TAU/count);
-      const length=bright?45+i*29%97:stars&&i%2?71:114;
-      p.beginPath();p.moveTo(12,0);
-      if(bright){p.lineTo(58,5);p.lineTo(69,-1);p.lineTo(length,-5);p.lineTo(74,9);p.lineTo(63,13)}
-      else{
-        p.bezierCurveTo(47,-17,81,-18,length,0);p.bezierCurveTo(81,18,47,17,12,0);
-      }
-      p.closePath();p.fillStyle=i%3?sky+"95":color+"9f";p.fill();
-      p.strokeStyle="#fbf5d695";p.lineWidth=1.7;p.stroke();
-      if(!bright){
-        p.beginPath();p.arc(126,0,7,0,TAU);p.fillStyle=i%2?"#ffb767b8":sky;p.fill();
-        p.beginPath();p.moveTo(42,0);p.lineTo(72,-8);p.lineTo(98,0);p.lineTo(72,8);
-        p.closePath();p.fillStyle=i%2?"#111c3295":"#fff5bf93";p.fill();
-      }
-    }
-    // A worn projection: interrupted scratches and dry patches break up the lines.
-    p.globalCompositeOperation="destination-out";
-    for(let i=0;i<310;i++){
-      p.fillStyle=i%3?"#0004":"#0008";
-      p.fillRect((i*83%309)-165,(i*i*5%307)-151,3+(i*17%58),.7+i%3);
-    }
-  });
-  const rays=scenicPlate("rays",256,384,(p,w,h)=>{
-    for(let i=0;i<43;i++){
-      const a=(i*79)%177,span=(i*31)%21+2,mid=a+span*.5;
-      const g=p.createLinearGradient(a,0,a+span,0);
-      g.addColorStop(0,sky+"00");g.addColorStop(.56,i%6?sky+"49":"#fff4cf80");g.addColorStop(1,sky+"00");
-      p.fillStyle=g;p.fillRect(a,0,span,h);
-      if(i%7===0){p.fillStyle="#fff9db37";p.fillRect(mid,0,1,h)}
-    }
+function clerestory(n,time){
+  const side=n.flip,sky=skylight[stage];
+  ctx.save();ctx.translate(n.x,n.y);ctx.scale(side,1);
+  ctx.globalCompositeOperation="lighter";
+  ctx.globalAlpha=n.form==="nave"?.34:.65;
+  glow(216,-166,248,sky+"36");
+  const beam=scenicPlate("daylight",144,344,(p,w,h)=>{
+    const flare=p.createLinearGradient(0,0,w,0);
+    flare.addColorStop(0,"#fff0");flare.addColorStop(.17,"#fffc");flare.addColorStop(.42,"#fff6");
+    flare.addColorStop(.54,"#fff9");flare.addColorStop(.67,"#fff3");flare.addColorStop(1,"#fff0");
+    p.fillStyle=flare;p.fillRect(0,0,w,h);
     const fade=p.createLinearGradient(0,0,0,h);
-    fade.addColorStop(0,"#0000");fade.addColorStop(.37,"#000");fade.addColorStop(.72,"#000b");fade.addColorStop(1,"#0000");
+    fade.addColorStop(0,"#fff0");fade.addColorStop(.22,"#fff");fade.addColorStop(.6,"#fff5");fade.addColorStop(1,"#fff0");
     p.globalCompositeOperation="destination-in";p.fillStyle=fade;p.fillRect(0,0,w,h);
   });
-  const sway=Math.sin(time*.46+n.number),size=n.form==="chapel"?305:265;
-  ctx.save();ctx.globalCompositeOperation="lighter";
-  if(fog){
-    ctx.globalAlpha=.15;
-    ctx.drawImage(fog,x-250+46*sway,y-117,531,228);
-    if(!touchUI)ctx.drawImage(fog,n.x-side*212-208,n.y+74+18*sway,446,167);
+  if(beam){
+    ctx.save();ctx.transform(1,0,-.64,1,0,0);
+    ctx.globalAlpha=n.form==="nave"?.045:.102+.009*Math.sin(time*.7);
+    ctx.drawImage(beam,10,-343,216,518);
+    ctx.restore();
   }
-  ctx.translate(x,y);ctx.transform(1,0,-side*.57,.72,0,0);
-  ctx.globalAlpha=(sceneryRelief&&floor.sceneryScale?(hasSeal(n)?.035:.13):.34)+.025*sway;
-  if(glass)ctx.drawImage(glass,-size*.5,-size*.5,size,size);
-  ctx.globalAlpha=(sceneryRelief&&floor.sceneryScale&&n.form==="nave"?.31:.55)+.045*sway;
-  if(rays)ctx.drawImage(rays,-116+6*sway,-520,278,657);
   if(!smallMotion){
-    ctx.fillStyle="#fffddf";
-    for(let i=0;i<(touchUI?9:24);i++){
-      const z=((time*(.045+i%4*.014)+i*.38197)%1);
-      ctx.globalAlpha=.66*Math.sin(z*PI);
-      ctx.fillRect((i*73%184)-86+Math.sin(time+i)*10,76-z*369,1.5,2.3);
+    ctx.fillStyle="#fff4d5";
+    for(let i=0;i<(touchUI?7:14);i++){
+      const t=(time*(.036+i%3*.012)+i*.38197)%1;
+      const y=98-t*378,x=9+(i*47%194)-y*.64+Math.sin(time+i)*9;
+      ctx.globalAlpha=.62*Math.sin(t*PI);
+      ctx.fillRect(x,y,1.32,1.91);
     }
   }
   ctx.restore();
@@ -2733,8 +2536,7 @@ function drawLight(){
   if(slowMobile)return;
   for(const n of floor.nodes){
     if(!inView(n.x,n.y,430))continue;
-    animateRelief(n,time);
-    drawGlass(n,tintLight[stage],time);
+    clerestory(n,time);
     const y=n.top*TILE;
     for(const side of [-1,1]){
       const x=n.x+side*(n.right-n.left)*TILE*.326;
@@ -3920,7 +3722,7 @@ function drawChamber(){
     glow(x,y,140,color+(mosaic?"14":"24"));
     if(!mosaic){circle(x,y,size,color+"60",1.5);circle(x,y,size*.74,color+"52",1)}
     ctx.textAlign="center";ctx.font="700 25px Georgia";ctx.fillStyle=color+"ab";
-    if(!sceneryRelief||!floor.sceneryScale||node.form!=="landing")ctx.fillText(chambers[node.kind].icon,x,y+8);
+    if(!sceneryRelief||!floor.sceneryScale||!hasSeal(node))ctx.fillText(chambers[node.kind].icon,x,y+8);
     if(node.cache&&node.done&&!node.claimed){glow(x,y,61,"#a1d2a051");circle(x,y,25,"#a1d2a0",2);ctx.fillStyle="#bce3ac";ctx.fillText("✚",x,y+8)}
   }
   if(!pulse)return;
@@ -4667,7 +4469,7 @@ canvas.addEventListener("contextlost",()=>{
   if(state==="fight")pause();
 });
 canvas.addEventListener("contextrestored",()=>{fieldLost=false;redrawSurfaces()});
-scenery.addEventListener("contextlost",()=>{sceneryLost=true;invalidateScenery()});
+scenery.addEventListener("contextlost",()=>{sceneryLost=true;terrainReduced=true;invalidateScenery()});
 scenery.addEventListener("contextrestored",()=>{sceneryLost=false;redrawSurfaces()});
 glowSheet.addEventListener("contextrestored",()=>glowStamps.clear());
 document.addEventListener("visibilitychange",()=>{
