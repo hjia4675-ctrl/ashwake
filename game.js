@@ -1740,7 +1740,54 @@ function windowLight(q,w,h){
   q.globalCompositeOperation="destination-out";q.fillStyle="#000";
   q.fillRect(0,247,w,8);q.fillRect(0,344,w,5);
 }
+// Reflected fire is cut by the rough face of the stone. It is baked
+// before the abyss is removed, so it cannot float off the ledge.
+function fireOnStone(p,map,level){
+  if(lightLevel!==level)scenicPlates.delete("fire-on-stone");
+  const reflection=scenicPlate("fire-on-stone",128,192,(q,w,h)=>{
+    const c=["#ffac5d","#7cdfff","#c4ee73","#ff892e","#ace4ff","#cc96ff","#ff6742"][level];
+    let s=781;
+    const rnd=()=>((s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296);
+    q.translate(w/2,0);
+    for(let j=0;j<3;j++){
+      q.save();q.scale([.57,.21,.068][j],1);
+      const r=[104,94,80][j],v=59-j*6;
+      const glint=q.createRadialGradient(0,v,0,0,v,r);
+      glint.addColorStop(0,j===2?"#fff2cecb":c+"8a");glint.addColorStop(.33,c+(j?"55":"33"));glint.addColorStop(1,c+"00");
+      q.fillStyle=glint;q.fillRect(-r,0,r*2,v+r);q.restore();
+    }
+    q.globalCompositeOperation="destination-out";
+    for(let j=0;j<380;j++){
+      const y=rnd()*h;
+      q.fillStyle="rgba(0,0,0,"+(.12+.73*rnd())+")";
+      q.fillRect((rnd()-.5)*84-10,y,3+rnd()*(12+y*.18),.55+rnd()*1.7);
+    }
+  });
+  if(!reflection)return;
+  p.save();p.globalCompositeOperation="lighter";
+  const sheen=[.58,.83,.4,.55,.78,.52,.53][level];
+  for(const n of map.nodes){
+    for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++){
+      const k=tileIndex(x,y);
+      if(map.features[k]!==3||!map.cells[k+Math.sign(n.tx-x)]||!map.cells[k+Math.sign(n.ty-y)*MAZE_COLS])continue;
+      const inward=Math.sign(n.tx-x);
+      p.save();p.translate((x+.5)*TILE,(y+.5)*TILE);
+      p.transform(1,0,inward*.27,1,0,0);
+      p.globalAlpha=sheen;
+      p.drawImage(reflection,-49,-23,98,171);p.restore();
+    }
+  }
+  for(const gate of map.entrances){
+    p.globalAlpha=sheen*.64;
+    for(const side of [-1,1]){
+      const x=gate.x+(gate.a===0?4*gate.sign:139*side),y=gate.y+(gate.a===0?139*side:4*gate.sign);
+      p.drawImage(reflection,x-33,y-14,66,118);
+    }
+  }
+  p.restore();
+}
 function finishStone(p,level,map){
+  fireOnStone(p,map,level);
   const stamp=scenicPlate("lancets",320,500,windowLight);
   const light=skylight[level];
   if(level!==lightLevel){
@@ -1756,19 +1803,20 @@ function finishStone(p,level,map){
   for(const n of map.nodes){
     const sign=n.flip;
     p.save();p.translate(n.x,n.y);
-    const pool=p.createRadialGradient(0,0,77,0,0,368);
-    pool.addColorStop(0,"#0d0b1900");pool.addColorStop(.66,"#09091834");pool.addColorStop(1,"#07061300");
-    p.fillStyle=pool;p.fillRect(-370,-370,740,740);
+    const pool=p.createRadialGradient(0,-18,82,0,-18,417);
+    pool.addColorStop(0,"#0d0b1900");pool.addColorStop(.52,"#09091832");pool.addColorStop(.76,"#06071760");pool.addColorStop(1,"#06071700");
+    p.fillStyle=pool;p.fillRect(-418,-436,836,836);
+
     p.scale(sign,1);
-    const fall=p.createRadialGradient(144,-102,12,144,-102,314);
+    const fall=p.createRadialGradient(134,-96,12,134,-96,326);
     fall.addColorStop(0,light+"4f");fall.addColorStop(.62,light+"17");fall.addColorStop(1,light+"00");
     p.globalCompositeOperation="soft-light";p.fillStyle=fall;p.fillRect(-171,-417,630,630);
     if(lit){
       p.transform(1,0,-.64,1,0,0);
-      p.globalAlpha=n.form==="nave"?.27:.52;
-      p.globalCompositeOperation="overlay";p.drawImage(lit,-37,-349,299,556);
-      p.globalAlpha=n.form==="nave"?.125:.26;
-      p.globalCompositeOperation="lighter";p.drawImage(lit,-37,-349,299,556);
+      p.globalAlpha=n.form==="nave"?.31:.69;
+      p.globalCompositeOperation="overlay";p.drawImage(lit,-74,-356,317,616);
+      p.globalAlpha=n.form==="nave"?.13:.32;
+      p.globalCompositeOperation="lighter";p.drawImage(lit,-74,-356,317,616);
     }
     p.restore();
   }
@@ -1800,20 +1848,23 @@ function* paveWorld(p,atlas,level,area){
   const {left,top,right,bottom}=area;
   p.fillStyle="#100f17";p.fillRect(left,top,right-left,bottom-top);
   const unit=[49,56,47,45,60,54,51][level];
+  // Exclude the same face near its previous placement, including across rows.
+  const lastX=new Int32Array(quarry.length).fill(-900),lastY=new Int32Array(quarry.length).fill(-900);
   for(let row=0,y=0;y<bottom;row++){
-    const h=Math.round(unit*(.89+.22*rnd()));
-    let last=-1;
+    const h=Math.round(unit*(.8+.37*rnd()));
     for(let x=-Math.round(rnd()*107);x<WORLD_W;){
       let k=Math.floor(rnd()*quarry.length);
-      if(k===last)k=(k+17)%quarry.length;
-      last=k;
+      for(let skip=0;skip<quarry.length&&y-lastY[k]<unit*2.9&&Math.abs(x-lastX[k])<388;skip++)k=(k+11)%quarry.length;
+      lastX[k]=x;lastY[k]=y;
       const [u,v,a,b]=quarry[k],w=Math.round((.58*a+16)*(.9+.19*rnd()));
       const tilt=rnd(),chip=1+rnd()**3*4;
       if(x+w>left&&x<right&&y+h>top){
-        p.drawImage(atlas,u,v,a,b,x,y,w-.65,h-.9);
+        const dx=Math.floor(a*.11*tilt),dy=Math.floor((1-tilt)*b*.11);
+        p.drawImage(atlas,u+dx,v+dy,a-dx,b-dy,x,y,w-.75,h-1.1);
         p.fillStyle=tilt<.5?"#090d191b":"#fbf3dc05";p.fillRect(x,y,w-1,h-1);
         // A grazing highlight breaks along the chipped upper edge.
-        p.fillStyle=tilt<.5?"#e6dfcf2c":"#efddc94d";p.fillRect(x+chip,y,w-2*chip,.96);
+        p.fillStyle=tilt<.5?"#e6dfcf30":"#efddc94d";p.fillRect(x+chip,y,w-2*chip,.96);
+        p.fillStyle="#f4e4c11a";p.fillRect(x+w-2,y+chip,1,h-2*chip);
         p.fillStyle="#100e1a72";p.fillRect(x,y+1,1.6,h-2);p.fillRect(x,y+h-2,w,1.5);
         p.beginPath();p.moveTo(x,y);p.lineTo(x+chip*1.7,y);p.lineTo(x+chip,y+chip*.48);
         p.lineTo(x,y+chip*1.24);p.fill();
@@ -1886,13 +1937,23 @@ function paintReliefs(p,atlas,level,map){
         q.restore();
       }
       q.strokeStyle="#0c0910ed";q.lineWidth=1.7;q.stroke();
-      q.beginPath();q.arc(0,0,244,a+.007,b-.007);q.lineWidth=1.65;q.strokeStyle=brass;q.stroke();
+      // The bevel is lit from the window, with a narrow shadow inside the socket.
+      const face=.5+.5*Math.cos((a+b)*.5+PI*.29);
+      q.beginPath();q.arc(0,0,245,a+.004,b-.004);
+      q.strokeStyle="rgba(248,231,191,"+(.08+.53*face)+")";q.lineWidth=2.4;q.stroke();
+      q.beginPath();q.arc(0,0,215,a+.004,b-.004);
+      q.strokeStyle="rgba(2,3,10,"+(.17+.41*face)+")";q.lineWidth=5;q.stroke();
       if(i%5===0){
         q.save();q.rotate(a);
-        q.fillStyle="#151010";q.fillRect(205,-6,40,12);
-        q.fillStyle=metal;q.fillRect(207,-4,36,7);q.fillStyle="#ffe6ae";q.fillRect(207,-4,36,1);q.restore();
+        q.beginPath();q.moveTo(207,0);q.lineTo(217,-8);q.lineTo(237,-6);q.lineTo(247,0);
+        q.lineTo(237,6);q.lineTo(217,8);q.closePath();
+        q.strokeStyle=dark;q.lineWidth=4;q.stroke();
+        q.fillStyle=brass;q.fill();q.strokeStyle=metal;q.lineWidth=1.1;q.stroke();
+        q.fillStyle="#20171a";q.beginPath();q.arc(227,0,4,0,TAU);q.fill();
+        q.fillStyle="#f5d695";q.beginPath();q.arc(227,-1,2,0,TAU);q.fill();q.restore();
       }
     }
+
     disk(212,dark);disk(209,brass);disk(206,"#352423");disk(201,dark);
 
     q.save();q.beginPath();q.arc(0,0,197,0,TAU);q.clip();
@@ -2092,15 +2153,15 @@ function coping(p,a,level,{x,y,side,len}){
 }
 function stoneContact(p,level,{x,y,side,len}){
   p.save();p.translate(x,y);p.rotate(side*PI/2);
-  const depth=side===0?86:side===2?22:43;
+  const depth=side===0?116:side===2?30:63;
   const shade=p.createLinearGradient(0,0,0,depth);
-  shade.addColorStop(0,"#070510df");shade.addColorStop(.18,"#09071278");shade.addColorStop(1,"#08061100");
+  shade.addColorStop(0,"#04030bf2");shade.addColorStop(.075,"#060510ac");shade.addColorStop(.38,"#08081446");shade.addColorStop(1,"#08061100");
   p.fillStyle=shade;p.beginPath();p.moveTo(0,0);p.lineTo(len,0);
   p.lineTo(len+23,depth);p.lineTo(-23,depth);p.fill();
   // Chips cluster beside the foot of the wall. Never consume encounter RNG.
   let seed=(x*187+y*93+level*203+side*37)>>>0;
   const next=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  for(let i=0;i<len/20;i++){
+  for(let i=0;i<len/34;i++){
     const u=next()*len,v=next()**3*19;
     for(let j=0;j<3;j++){
       const dx=u+next()*20-10,dy=v+next()*7,s=next()*4+1;
@@ -2263,10 +2324,21 @@ function* buildStoneEdges(p,a,map,level,banks){
     const count=Math.ceil(bank.len/285);
     for(let j=0;j<=count;j++){
       const x=bank.x+bank.len*j/count,y=bank.y;
-      const cast=p.createLinearGradient(x,y,x-55,y+117);
-      cast.addColorStop(0,"#070411b0");cast.addColorStop(.57,"#07071665");cast.addColorStop(1,"#10071900");
-      p.fillStyle=cast;p.beginPath();p.moveTo(x-28,y);p.lineTo(x+29,y);
-      p.lineTo(x-17,y+124);p.lineTo(x-83,y+124);p.fill();
+      const owner=map.owners[tileAt(clamp(x,bank.x+1,bank.x+bank.len-1),y+1)];
+      const room=map.nodes[owner];
+      const sign=room?room.flip:1;
+      // The contact patch stays sharp while the shadow fans out
+      // along the same axis as the room's clerestory.
+      p.save();p.translate(x,y);p.scale(sign,1);
+      const cast=p.createLinearGradient(0,0,0,147);
+      cast.addColorStop(0,"#050410df");cast.addColorStop(.43,"#09071484");cast.addColorStop(1,"#10071900");
+      p.fillStyle=cast;
+      for(const blur of [0,9,21]){
+        p.globalAlpha=blur===0?.69:.28;
+        p.beginPath();p.moveTo(-31,0);p.lineTo(30,0);
+        p.lineTo(-57+blur,148);p.lineTo(-124-blur,148);p.fill();
+      }
+      p.restore();
     }
   }
 }
