@@ -43,7 +43,7 @@ const FINAL_SENTINEL_WARNING=.55;
 const ARCHER_FRAME=[1083,77,353,402];
 const arenas = ["arena", "arena-2", "arena-3", "arena-4", "arena-5", "arena-6", "arena-7"];
 const art = {};
-const namedArt={hero:"hero-yellow.webp",openingSprites:"sprites-preview.webp",openingArena:"arena-preview.webp",sprites:"sprites.webp"};
+const namedArt={bellstone:"bellstone.webp",hero:"hero-yellow.webp",openingSprites:"sprites-preview.webp",openingArena:"arena-preview.webp",sprites:"sprites.webp"};
 function artUrl(source){return source;}
 function requestArt(name,priority="auto",retry=false){
   if(art[name]&&!retry){
@@ -1719,7 +1719,7 @@ function* paintEntrances(pen,map,color){
     yield;
   }
 }
-let terrainJob=null;
+let terrainJob=null,sceneryStone=null;
 function invalidateScenery(){
   if(floor)floor.sceneryScale=0;
   terrainJob=null;sceneryRetryAt=0;
@@ -1813,19 +1813,257 @@ function finishStone(pen,level,map,density){
   }
   pen.restore();
 }
-function* paintMaze(map,level,img,density){
+// The atlas is optional. A failed or late request leaves the painted floor usable.
+function masonryAtlas(){
+  const a=art.bellstone;
+  return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
+}
+function paveWorld(p,atlas,level){
+  // World coordinates continue through thresholds. Reflect alternating strips
+  // at the joints to keep both horizontal and vertical seams continuous.
+  const w=[482,540,452,411,564,496,535][level],h=w*.85;
+  p.save();
+  p.globalAlpha=[.69,.51,.54,.61,.46,.55,.62][level];
+  for(let j=0;j*h<WORLD_H;j++){
+    const sy=j%2?-1:1;
+    for(let i=0;i*w<WORLD_W;i++){
+      p.save();p.translate(i*w+(i%2?w:0),j*h+(j%2?h:0));p.scale(i%2?-1:1,sy);
+      p.drawImage(atlas,5,67,618,527,-.5,-.5,w+1,h+1);
+      p.restore();
+    }
+  }
+  p.globalAlpha=1;
+  p.globalCompositeOperation="overlay";
+  p.fillStyle=["#9f663d57","#307ab88c","#618c4888","#c9501d69","#849dcc96","#8753c580","#aa352879"][level];
+  p.fillRect(0,0,WORLD_W,WORLD_H);
+  p.restore();
+}
+function cutAbyss(p,map,level){
+  // Mask only non-walkable runs. Internal pillars and fissures retain a floor.
+  p.beginPath();
+  for(let y=0;y<MAZE_ROWS;y++){
+    let start=-1;
+    for(let x=0;x<=MAZE_COLS;x++){
+      const k=tileIndex(x,y);
+      const empty=x<MAZE_COLS&&!map.cells[k]&&map.features[k]!==1&&map.features[k]!==2;
+      if(empty&&start<0)start=x;
+      else if(!empty&&start>=0){
+        p.rect(start*TILE,y*TILE,(x-start)*TILE,TILE);start=-1;
+      }
+    }
+  }
+  p.clip();
+  p.clearRect(0,0,WORLD_W,WORLD_H);
+  p.fillStyle=["#200e1644","#07265340","#112d2042","#46140867","#43516b31","#29164955","#3908195b"][level];
+  p.fillRect(0,0,WORLD_W,WORLD_H);
+}
+function distantCity(atlas){
+  // One perspective layer under the cached transparent stonework. Its camera
+  // covers much less ground than the player, with no repeating skyline.
+  const span=Math.max(W+152,H+212);
+  const w=619*W/span,h=619*H/span;
+  const tx=smallMotion?.5:clamp(camera.x/Math.max(1,WORLD_W-W),0,1);
+  const ty=smallMotion?.5:clamp(camera.y/Math.max(1,WORLD_H-H),0,1);
+  const flip=stage%2===1;
+  ctx.save();ctx.translate(camera.x+(flip?W:0),camera.y);
+  if(flip)ctx.scale(-1,1);
+  ctx.drawImage(atlas,4+(619-w)*(flip?1-tx:tx),631+(619-h)*ty,w,h,0,0,W,H);
+  if(!slowMobile){
+    const t=smallMotion?0:visualTime,lit=skylight[stage];
+    const s=(stage===3||stage===6);
+    ctx.globalCompositeOperation="lighter";
+    glow(W*(.48+.28*Math.sin(stage+ty*3)),H*.91,H*.74,lit+(s?"44":"25"));
+    for(let i=0;i<(touchUI?10:22);i++){
+      const u=W*((.381966*i+1.2-(flip?1-tx:tx)*.11)%1);
+      const q=(i*.7123+ty*.32+t*(.036+(i%4)*.009))%1;
+      ctx.globalAlpha=.86*Math.sin(q*PI);
+      const v=H*(1-q);
+      if(i%4===0)glow(u,v,13,lit+"92");
+      oval(u,v,1,i%2?1.5:2.2,lit);
+    }
+  }
+  ctx.restore();
+}
+function retainingWall(p,a,level,bank,facade){
+  const {side,x,y,len}=bank,c=spiritColors[level],rear=side===0,front=side===2;
+  p.save();
+  if(front||rear){
+    const start=front?x-len:x;
+    const bays=Math.max(1,Math.round(len/(front?75:88))),w=len/bays;
+    if(front){
+      // The near face hangs below the pavement and dissolves into the shaft.
+      for(let i=0;i<bays;i++){
+        const px=start+i*w;
+        if(facade)p.drawImage(facade,px-.5,y,w+1,197);
+        else p.drawImage(a,664,70,183,448,px,y,w,128);
+      }
+    }else{
+      const rise=len>=208?112:69;
+      const shade=p.createLinearGradient(0,y-rise-50,0,y);
+      shade.addColorStop(0,"#08091300");shade.addColorStop(.36,"#070711cc");shade.addColorStop(1,"#0a0810");
+      p.fillStyle=shade;p.fillRect(start-3,y-rise-50,len+6,rise+50);
+      for(let i=0;i<bays;i++){
+        const px=start+i*w;
+        p.drawImage(a,664+183*(i%3),54,183,375,px-.5,y-rise,w+1,rise);
+        const lamp=px+w*.53,cy=y-rise*.37;
+        const g=p.createRadialGradient(lamp,cy,1,lamp,cy,34);
+        g.addColorStop(0,"#fff4bac4");g.addColorStop(.13,c+"92");g.addColorStop(1,c+"00");
+        p.fillStyle=g;p.fillRect(lamp-34,cy-34,68,68);
+      }
+      const occlusion=p.createLinearGradient(0,y-41,0,y);
+      occlusion.addColorStop(0,"#04031000");occlusion.addColorStop(1,"#04030adb");
+      p.fillStyle=occlusion;p.fillRect(start,y-41,len,41);
+    }
+  }else{
+    const sign=side===1?1:-1,top=side===1?y:y-len;
+    p.translate(x,top);p.scale(sign,1);
+    // Fall off at both ends as well as across the ledge, even on a single step.
+    p.save();p.translate(0,len*.5);p.scale(1,(len*.5+53)/99);
+    const cast=p.createRadialGradient(0,0,0,0,0,99);
+    cast.addColorStop(0,"#03020af0");cast.addColorStop(.53,"#02030a94");cast.addColorStop(1,"#07051100");
+    p.fillStyle=cast;p.fillRect(0,-99,99,198);p.restore();
+
+    const n=Math.max(1,Math.round(len/166));
+    for(let i=0;i<n;i++){
+      const py=i*len/n;
+      p.drawImage(a,702,5,105,591,13,py,37,len/n+1);
+      p.fillStyle="#08071573";p.fillRect(13,py,37,len/n+1);
+    }
+    if(len>=102)for(let i=0;i<n;i++){
+      const py=(i+.48)*len/n;
+      p.drawImage(a,818,7,61,573,15,py-len/(2*n),37,len/n);
+      const lamp=p.createRadialGradient(33,py-20,0,33,py-20,48);
+      lamp.addColorStop(0,c+"b0");lamp.addColorStop(1,c+"00");
+      p.fillStyle=lamp;p.fillRect(-15,py-68,96,96);
+      p.fillStyle="#ffe5a8";p.fillRect(32,py-24,2,7);
+    }
+  }
+  p.restore();
+}
+function coping(p,a,level,{x,y,side,len}){
+  const rear=side===0,front=side===2,depth=rear?18:front?23:30;
+  const rows=[[634,103],[750,105],[868,107],[989,106],[1108,135]];
+  const row=[2,1,3,0,4,2,1][level];
+  p.save();p.translate(x,y);p.rotate(side*PI/2);
+  const n=Math.max(1,Math.round(len/157)),width=len/n;
+  for(let i=0;i<n;i++){
+    const [sy,h]=rows[(row+i+(front?2:0))%5];
+    const sw=Math.min(604,Math.round(width*4));
+    const sx=636+((i*139+level*17+side*59)%Math.max(1,605-sw));
+    const px=i*width;
+    p.drawImage(a,sx,sy,sw,h,px-1,-depth,width+2,depth+1);
+    if(rear){
+      const rise=len>=208?112:69;
+      p.drawImage(a,sx,868,sw,107,px-1,-rise-12,width+2,19);
+    }
+  }
+  p.fillStyle=bankTones[level]+"26";p.fillRect(0,-depth,len,depth);
+  p.fillStyle="#090610bb";p.fillRect(0,-1,len,3);
+  p.fillStyle="#ead7ac83";p.fillRect(0,-depth,len,1.4);
+  p.restore();
+}
+function stoneContact(p,level,{x,y,side,len}){
+  p.save();p.translate(x,y);p.rotate(side*PI/2);
+  const depth=side===0?86:side===2?22:43;
+  const shade=p.createLinearGradient(0,0,0,depth);
+  shade.addColorStop(0,"#070510df");shade.addColorStop(.18,"#09071278");shade.addColorStop(1,"#08061100");
+  p.fillStyle=shade;p.beginPath();p.moveTo(0,0);p.lineTo(len,0);
+  p.lineTo(len+23,depth);p.lineTo(-23,depth);p.fill();
+  // Chips cluster beside the foot of the wall. Never consume encounter RNG.
+  let seed=(x*187+y*93+level*203+side*37)>>>0;
+  const next=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  for(let i=0;i<len/20;i++){
+    const u=next()*len,v=next()**3*19;
+    for(let j=0;j<3;j++){
+      const dx=u+next()*20-10,dy=v+next()*7,s=next()*4+1;
+      p.beginPath();p.moveTo(dx-s,dy);p.lineTo(dx,dy-s*.89);p.lineTo(dx+s*.9,dy-s*.55);
+      p.lineTo(dx+s,dy+s*.46);p.lineTo(dx-s*.32,dy+s*.74);p.closePath();
+      p.fillStyle="#100e16b9";p.fill();
+      p.fillStyle=bankTones[level]+"ad";p.fillRect(dx-s*.42,dy-s*.73,s*1.14,1);
+    }
+  }
+  p.restore();
+}
+// Cap the exposed ends of the parapets with a full column. Its foot fades into
+// the shaft, so corners do not end in a floating cut through the background.
+function shaftPier(p,w,h){
+  const a=masonryAtlas();
+  p.drawImage(a,821,3,54,614,7,0,w-14,h);
+  p.drawImage(a,815,87,66,106,0,8,w,86);
+  p.drawImage(a,936,869,107,77,0,0,w,36);
+  const light=p.createLinearGradient(0,0,0,h);
+  light.addColorStop(0,"#12070d27");light.addColorStop(.44,"#05040c74");light.addColorStop(1,"#0d0b18cc");
+  p.fillStyle=light;p.fillRect(7,0,w-14,h);
+  const veil=p.createLinearGradient(0,0,0,h);
+  veil.addColorStop(0,"#000");veil.addColorStop(.35,"#000");veil.addColorStop(.83,"#0005");veil.addColorStop(1,"#0000");
+  p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
+}
+function capCorners(p,banks,level){
+  const pier=scenicPlate("shaft-pier",96,442,shaftPier);
+  if(!pier)return;
+  for(const b of banks){
+    if(!(b.side%2))continue;
+    const top=b.side===1?b.y:b.y-b.len,bottom=top+b.len;
+    const sign=b.side===1?1:-1;
+    p.save();p.translate(b.x,0);p.scale(sign,1);
+    p.drawImage(pier,-2,top-(b.len>90?73:33),49,204);
+    p.drawImage(pier,-3,bottom-37,49,221);
+    p.restore();
+  }
+  // Chains between the stone piers follow the actual length of each span.
+  p.save();p.lineCap="round";
+  for(const b of banks){
+    if(b.side!==2||b.len<144)continue;
+    const n=Math.ceil(b.len/315),span=b.len/n;
+    const y=b.y+25,drop=Math.min(61,span*.26);
+    for(let i=0;i<n;i++){
+      const x=b.x-b.len+i*span;
+      p.beginPath();p.moveTo(x,y);p.quadraticCurveTo(x+span*.5,y+drop*2,x+span,y);
+      p.lineWidth=4.6;p.strokeStyle="#080812ec";p.stroke();
+      p.setLineDash?.([3,5]);p.lineWidth=1.6;p.strokeStyle=bankTones[level]+"d1";p.stroke();
+      p.setLineDash?.([]);
+      for(const u of [x,x+span]){
+        p.beginPath();p.arc(u,y,6,0,TAU);p.fillStyle="#100d14";p.fill();
+        p.strokeStyle=bankTones[level];p.lineWidth=2;p.stroke();
+      }
+    }
+  }
+  p.restore();
+}
+function* buildStoneEdges(p,a,map,level,banks){
+  const facade=scenicPlate("vault-bay",154,404,(q,w,h)=>{
+    q.drawImage(a,665,47,183,571,0,0,w,h);
+    const shadow=q.createLinearGradient(0,0,0,h);
+    shadow.addColorStop(0,"#02011233");shadow.addColorStop(.75,"#03031386");shadow.addColorStop(1,"#030313cf");
+    q.fillStyle=shadow;q.fillRect(0,0,w,h);
+    const veil=q.createLinearGradient(0,0,0,h);
+    veil.addColorStop(0,"#000");veil.addColorStop(.28,"#000");veil.addColorStop(.7,"#0007");veil.addColorStop(1,"#0000");
+    q.globalCompositeOperation="destination-in";q.fillStyle=veil;q.fillRect(0,0,w,h);
+  });
+  p.save();cutAbyss(p,map,level);
+  for(const bank of banks)retainingWall(p,a,level,bank,facade);
+  for(const bank of banks)coping(p,a,level,bank);
+  capCorners(p,banks,level);
+  p.restore();
+  yield;
+  for(const bank of banks)stoneContact(p,level,bank);
+}
+
+function* paintMaze(map,level,img,density,stone){
   const width=WORLD_W*density,height=WORLD_H*density;
   if(scenery.width!==width)scenery.width=width;
   if(scenery.height!==height)scenery.height=height;
-  const pen=scenery.getContext("2d",{alpha:false}), color=spiritColors[level];
+  const pen=scenery.getContext("2d",{alpha:true}), color=spiritColors[level];
   if(!pen||pen.isContextLost?.())return false;
   pen.setTransform(density,0,0,density,0,0);
   paintLandscape(pen,map,level,img);
+  if(stone)paveWorld(pen,stone,level);
   yield;
   finishStone(pen,level,map,density);
   yield;
   const banks=landscapeBanks(map);
-  for(let i=0;i<banks.length;i++){
+  if(stone)yield* buildStoneEdges(pen,stone,map,level,banks);
+  else for(let i=0;i<banks.length;i++){
     paintBank(pen,level,banks[i]);
     if(touchUI&&i%7===6)yield;
   }
@@ -1835,8 +2073,9 @@ function* paintMaze(map,level,img,density){
   return !pen.isContextLost?.();
 }
 function advanceScenery(map,level,img,density){
-  if(!terrainJob||terrainJob.map!==map||terrainJob.img!==img||terrainJob.density!==density){
-    terrainJob={map,img,density,steps:paintMaze(map,level,img,density)};
+  const stone=masonryAtlas();
+  if(!terrainJob||terrainJob.map!==map||terrainJob.img!==img||terrainJob.density!==density||terrainJob.stone!==stone){
+    terrainJob={map,img,density,stone,steps:paintMaze(map,level,img,density,stone)};
     map.sceneryScale=0;
   }
   const deadline=Date.now()+3;
@@ -1846,11 +2085,11 @@ function advanceScenery(map,level,img,density){
   }while(!result.done&&(!touchUI||slices<8&&Date.now()<deadline));
   if(!result.done)return;
   terrainJob=null;
-  if(result.value){map.sceneryImage=img;map.sceneryScale=density}
+  if(result.value){map.sceneryImage=img;map.sceneryScale=density;sceneryStone=stone}
   else sceneryRetryAt=Date.now()+750;
 }
 function prepareScenery(map,level,img,density){
-  if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img)||Date.now()<sceneryRetryAt)return;
+  if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img&&sceneryStone===masonryAtlas())||Date.now()<sceneryRetryAt)return;
   try{
     advanceScenery(map,level,img,density);
   }catch{
@@ -1890,6 +2129,7 @@ function drawArena(){
   prepareScenery(floor,stage,img,density);
   if(!sceneryLost&&floor.sceneryScale===density){
     try{
+      if(sceneryStone)distantCity(sceneryStone);
       ctx.drawImage(scenery,camera.x*density,camera.y*density,W*density,H*density,camera.x,camera.y,W,H);
       return;
     }catch{
@@ -4089,6 +4329,7 @@ function enableStart(){
   $("startLabel").textContent=hasStoredRun?"继续远征":"开始远征";$("startStatus").hidden=true;
   $("start").dataset.ready="true";
   if(touchUI&&!hasStoredRun)requestArt(arenas[0],"low");
+  requestArt("bellstone","low");
 }
 if(ctx){
   syncTouchLayout();resize();syncSound();updateBest();
