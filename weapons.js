@@ -341,7 +341,8 @@ const weaponModels={
 };
 const weaponCanvases=new Map();
 function weaponModel(id,held=false){
-  const key=held&&id==="bow"?"heldBow":id;
+  // Only handheld models omit pickup handles or have moving parts.
+  const key=held&&(id==="bow"||id==="gauntlets"||id==="shield"||id==="sickle")?"held-"+id:id;
   if(weaponCanvases.has(key))return weaponCanvases.get(key);
   const w=weaponBook[id], shape=weaponModels[id], canvas=document.createElement("canvas");
   canvas.width=272;canvas.height=176;const pen=canvas.getContext("2d");
@@ -370,8 +371,10 @@ function weaponModel(id,held=false){
     if(!held)poly([[-9,-2],[37,-2],[43,0],[37,2],[-9,2]],metal);
     mark(25,0,5);
   }else{
-    poly([[-25,-4],[shape.shaft??11,-4],[shape.shaft??11,4],[-25,4]],shape.shaft?metal:"#5b352e");
-    for(let x=-22;x<4;x+=5)poly([[x,-4],[x+2,-4],[x+6,4],[x+4,4]],"#d7a27c","#3d2831",.6);
+    if(!held||(id!=="shield"&&id!=="gauntlets")){
+      poly([[-25,-4],[shape.shaft??11,-4],[shape.shaft??11,4],[-25,4]],shape.shaft?metal:"#5b352e");
+      for(let x=-22;x<4;x+=5)poly([[x,-4],[x+2,-4],[x+6,4],[x+4,4]],"#d7a27c","#3d2831",.6);
+    }
     poly(shape.blade,metal,w.color+"ad",1.4);
     // Bake the bevel and reflected edge once, including the smaller pickup model.
     pen.save();pen.clip();
@@ -393,7 +396,7 @@ function weaponModel(id,held=false){
     else if(id==="bellstaff"){mark(48,0,6);mark(68,0,5)}
     else if(id==="prism"){mark(64,0,8);mark(31,0,4)}
     else mark(6,0,4);
-    if(shape.chain){for(let i=0;i<5;i++){pen.beginPath();pen.ellipse(-21-i*2,5+i*4,3.1,5.1,0,0,TAU);pen.lineWidth=1.4;pen.strokeStyle=w.color;pen.stroke()}}
+    if(shape.chain&&!held){for(let i=0;i<5;i++){pen.beginPath();pen.ellipse(-21-i*2,5+i*4,3.1,5.1,0,0,TAU);pen.lineWidth=1.4;pen.strokeStyle=w.color;pen.stroke()}}
   }
   canvas.addEventListener("contextlost",()=>weaponCanvases.delete(key));
   weaponCanvases.set(key,canvas);return canvas;
@@ -414,8 +417,9 @@ function equippedHero(p,y,face,tilt){
   const sweep=moving?Math.sin(moving*PI)*((id==="glaive"||id==="sickle")?.95:.36):0;
   const pose=p.parry>0?Math.PI:directional-.20+sweep*(p.combo%2===0?1:-1);
   const x=-20-(p.attack>0?8*Math.sin(moving*PI):0), handY=-18;
-  if(id==="daggers"||id==="gauntlets")paintWeapon(id,13,handY-5,pose-.54,.52);
-  if(id)paintWeapon(id,x,handY,pose,p.dash>0?.6:.71);
+  if(id==="daggers"||id==="gauntlets")paintWeapon(id,13,handY-5,pose-.54,.52,ctx,true);
+  if(id==="shield")paintWeapon(id,x-8,handY,.16*Math.sin(p.a),.71,ctx,true);
+  else if(id)paintWeapon(id,x,handY,pose,p.dash>0?.6:.71,ctx,id==="gauntlets");
   else{
     ctx.save();ctx.translate(x,handY);ctx.rotate(pose);
     line(-7,0,7,0,"#402633",5);
@@ -436,12 +440,28 @@ function weaponGlint(x,y,r,color,pen=ctx){
   pen.fillStyle=color;pen.fill();
 }
 
+// Cache only a visual offset at release. The shot must not follow
+// subsequent movement of the bow or staff, even during a quick swap.
+const releaseOffsets=new WeakMap();
 function drawWeaponBolt(bolt,actor){
   const {a,id,cast,move}=bolt,c=cast.color,s=move.size;
   // Project the launch at hand height. Bolts keep their ground-plane collision path.
   const travel=bolt.back?bolt.left:move.reach-bolt.left;
   const lift=1-poseEase(travel/165),lead=id==="bow"?13:id==="prism"?32:16;
-  const x=bolt.x+lift*lead*Math.cos(a),y=bolt.y+lift*(lead*Math.sin(a)-28);
+  let offset;
+  if(lift>0&&(id==="bow"||id==="prism")){
+    offset=releaseOffsets.get(bolt);
+    const hand=actor?.b;
+    if(!offset&&hand?.id===id&&travel<84&&hand.act>.3){
+      const tip=id==="bow"?0:64*hand.size*hand.along;
+      offset={
+        x:hand.dir*(hand.gx+Math.cos(hand.angle)*tip)-8*Math.cos(a),
+        y:hand.gy+Math.sin(hand.angle)*tip-8*Math.sin(a)
+      };
+      releaseOffsets.set(bolt,offset);
+    }
+  }
+  const x=bolt.x+lift*(offset?.x??lead*Math.cos(a)),y=bolt.y+lift*(offset?.y??lead*Math.sin(a)-28);
   if(id==="sickle"&&actor?.b.tether===bolt){
     const hand=actor.b,tx=player.x+hand.dir*hand.gx,ty=player.y+hand.gy;
     if(Math.hypot(tx-x,ty-y)<345){
@@ -452,7 +472,7 @@ function drawWeaponBolt(bolt,actor){
     }
   }
 
-  const length=id==="bow"?(cast.basic?64:90):43;
+  const length=Math.min(id==="bow"?(cast.basic?64:90):43,offset?travel+20:Infinity);
   glow(x,y,s*2+17,c+"63");
   ctx.save();ctx.translate(x,y);ctx.rotate(a);
   ctx.beginPath();ctx.moveTo(-length,0);ctx.lineTo(0,-s*.76);ctx.lineTo(7,0);ctx.lineTo(0,s*.76);

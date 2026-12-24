@@ -3817,7 +3817,7 @@ function posePulse(t,peak,end){
 
 // The actor faces local +X. Body and grip targets use the same wind-up as the hit.
 function heroPose(p){
-  const r=motionFor(p),now=elapsed,dir=r.dir,id=p.weapons[p.weaponSlot],combo=p.combo;
+  const r=motionFor(p),now=elapsed,id=p.weapons[p.weaponSlot],combo=p.combo;
   const dash=p.dash>0?1-p.dash/.218:1;
   const slide=p.dash>0?.54+.46*Math.sin(PI*dash):.54*(1-poseEase((now-r.dodge-.218)/.095));
   const settle=posePulse(now-r.dodge-.18,.075,.19);
@@ -3829,7 +3829,10 @@ function heroPose(p){
   const move=basic?(weaponBook[id]?.moves||swordMoves)[combo]:null;
   const strike=basic||weaponSkill||block>0;
   const a=p.dash>0?p.dashA:guard?p.parryAngle:p.pending?p.pending.a:strike?r.strike:orb?r.spell:p.a;
-  const ax=dir*Math.cos(a),ay=Math.sin(a),aim=Math.atan2(ay,Math.max(.085,ax));
+  const aimX=Math.cos(a);
+  const dir=(strike||guard||p.dash>0)&&Math.abs(aimX)>.14 ? Math.sign(aimX) : r.dir;
+  const ax=dir*aimX,ay=Math.sin(a),aim=Math.atan2(ay,Math.max(0,ax));
+  const vertical=ay*ay;
   const hammer=id==="hammer",bow=id==="bow",pair=id==="gauntlets"||id==="daggers";
   const heavy=weaponSkill||basic&&combo===2;
   let wind=0,hit=block,follow=0,release=0;
@@ -3859,18 +3862,27 @@ function heroPose(p){
   const bodyX=hipX+Math.sin(lean)*21,bodyY=hipY-21*Math.cos(lean);
   const neckX=hipX+Math.sin(lean)*30,neckY=hipY-30*Math.cos(lean);
   const headAngle=lean*.48+ay*(act*.14+.06)-.15*bell+.085*hurt-.045*stride;
-  const back=r.up>.68,front=r.up<-.72||(!strike&&run>.2&&Math.abs(r.look)<.4&&!back&&Math.abs(vx)>.28);
-  const rest=aim*.38-.30+(hammer||id==="glaive"?-.24:id==="shield"||pair||bow?.23:0);
+  // At release, match the depth order to the strike, even if the body
+  // was moving the other way a frame ago.
+  const facing=strike||guard||p.dash>0 ? -ay : r.up;
+  const back=facing>.68,front=facing<-.72||(!strike&&run>.2&&Math.abs(r.look)<.4&&!back&&Math.abs(vx)>.28);
+  const staff=id==="prism"||id==="bellstaff";
+  const rest=staff ? -.98+aim*.21 : bow ? -.13+aim*.29 :
+    aim*.38-.30+(hammer||id==="glaive" ? -.24 : id==="spear" ? -.13 : id==="shield"||pair ? .23 : 0);
   const idleSwing=.16*stride+.037*breath*(1-run);
   let angle=rest+idleSwing,reach=22,high=0,off=0,tilt=0;
-  let gx=bodyX+(bow?7:21)-5*stride,gy=bodyY+16-5*run+2*stride+1.8*breath*(1-run);
+  let gx=bodyX+(bow?27:21)+(back?3:0)-4*stride;
+  let gy=bodyY+(bow?10:16)-5*run+2*stride+1.8*breath*(1-run);
   let lx=bodyX-17+10*stride,ly=bodyY+18-6*run-4*stride;
   let otherAngle=-.9+idleSwing,draw=0;
   const weight=clamp(wind+hit+follow*.52+guard,0,1);
   if(pair){
     lx=bodyX-19+5*stride;ly=bodyY+(id==="daggers"?18:8)-3*run-4*stride;
     gy-=4;
-    otherAngle=(id==="daggers"?2.48:-1.05)+.23*stride;
+    // The far fist turns forward with the near fist. A reverse-grip
+    // dagger stays outside the body when facing away.
+    otherAngle=(id==="daggers"?2.48+vertical*1.08*Math.sign(-ay):-1.05+ay*.91)+.23*stride;
+    if(id==="gauntlets")angle=-.34+aim*.64+idleSwing;
   }
   if(strike||guard){
     switch(id){
@@ -3911,19 +3923,23 @@ function heroPose(p){
     }
     // For fast moves even a single frame just before impact reads as a wind-up.
     const frontReach=reach+(heavy?2:0);
-    const targetX=bodyX+frontReach*(.43+.57*Math.abs(ax))+off-(bow?16:0)*Math.cos(aim);
-    const targetY=bodyY+8+ay*(ay>0?19:15)+high-(bow?16:0)*Math.sin(aim);
+    const clearance=back?7:bow?4:1;
+    const targetX=bodyX+frontReach*(.43+.57*Math.abs(ax))+off+vertical*clearance;
+    const targetY=bodyY+8+ay*(ay>0?16:14)+high;
     const left=pair&&side<0;
+    const farX=pair?poseMix(targetX,bodyX-(back?21:15),vertical):targetX;
+    // Keep the offhand cut on the shorter arc around the wrist.
+    const farAim=otherAngle+Math.atan2(Math.sin(aim-otherAngle),Math.cos(aim-otherAngle));
     if(left){
-      lx=poseMix(lx,targetX,weight);ly=poseMix(ly,targetY,weight);
-      otherAngle=poseMix(otherAngle,aim,weight)+tilt;
-      gx-=11*weight;gy-=4*weight;angle-=.7*weight;
+      lx=poseMix(lx,farX,weight);ly=poseMix(ly,targetY,weight);
+      otherAngle=poseMix(otherAngle,farAim,weight)+tilt;
+      gx-=11*weight*(1-vertical);gy-=4*weight;angle-=.7*weight;
     }else{
       gx=poseMix(gx,targetX,weight);gy=poseMix(gy,targetY,weight);
       angle=poseMix(angle,aim,weight)+tilt;
       if(pair&&heavy){
-        lx=poseMix(lx,targetX-8,weight);ly=poseMix(ly,targetY+9,weight);
-        otherAngle=poseMix(otherAngle,aim+.28,weight);
+        lx=poseMix(lx,farX-8*(1-vertical),weight);ly=poseMix(ly,targetY+9*(1-vertical),weight);
+        otherAngle=poseMix(otherAngle,farAim+.28*(1-vertical),weight);
       }else{
         lx-=6*hit;ly-=7*act;
       }
@@ -3939,24 +3955,31 @@ function heroPose(p){
   const open=bell*(1-slide);
   gx=poseMix(gx,bodyX+24,open);gy=poseMix(gy,bodyY-13,open);angle=poseMix(angle,-.97,open);
   lx=poseMix(lx,bodyX-24,open);ly=poseMix(ly,bodyY-13,open);otherAngle=poseMix(otherAngle,-2.17,open);
-  gx=poseMix(gx,bodyX-17,slide);gy=poseMix(gy,bodyY+15,slide);
-  angle=poseMix(angle,2.82-.5*ay,slide);
+  gx=poseMix(gx,bodyX-17-4*vertical,slide);gy=poseMix(gy,bodyY+12-3*ay,slide);
+  // Trail the hilt on the outside of the turn, not across the chest.
+  if(slide>0){
+    const trailing=Math.atan2(-ay-.23,-Math.max(.36,Math.abs(ax)));
+    angle+=Math.atan2(Math.sin(trailing-angle),Math.cos(trailing-angle))*slide;
+  }
   lx=poseMix(lx,bodyX+24*ax,slide);ly=poseMix(ly,bodyY+ay*15+4,slide);
   otherAngle=poseMix(otherAngle,aim,slide);
   // Place both hands on a common rigid shaft, or on opposite sides of the bow.
   const ux=Math.cos(angle),uy=Math.sin(angle);
+  const size=(pair ? .61 : .71)*(1-.13*slide);
+  // Project the shaft and all its contact points together. Only the
+  // longitudinal axis shortens when pointing into or out of the floor.
+  const along=1-(.10+.19*vertical)*uy*uy*(1-slide);
+  const hold=(1-open)*(1-casting)*(1-slide);
+  const nock=(34*size+18*draw)*along;
   if(bow){
-    const grip=17;
-    gx+=grip*ux;gy+=grip*uy;
-    const pull=weight*(1-open)*(1-casting)*(1-slide);
-    lx=poseMix(lx,gx-(26+draw*18)*ux,pull);ly=poseMix(ly,gy-(26+draw*18)*uy,pull);
+    const pull=poseEase(weight*2.4)*hold;
+    lx=poseMix(lx,gx-nock*ux,pull);ly=poseMix(ly,gy-nock*uy,pull);
   }else if(hammer||id==="spear"||id==="glaive"){
-    const hold=(1-open)*(1-casting)*(1-slide);
-    lx=poseMix(lx,gx-13*ux,hold);ly=poseMix(ly,gy-13*uy,hold);
+    lx=poseMix(lx,gx-13*along*ux,hold);ly=poseMix(ly,gy-13*along*uy,hold);
   }
-  const loose=bow&&strike&&release>=0&&release<.8;
+  const nocked=bow&&strike&&release<0&&weight>.42&&hold>.99;
   const tether=id==="sickle"&&!weaponSkill&&weaponBolts.find(b=>b.id==="sickle");
-  return {id,dir,run,vx,vy,phase:r.phase,stride,back,front,lean,hipX,hipY,bodyX,bodyY,neckX,neckY,headAngle,loose,tether,
+  return {id,dir,run,vx,vy,phase:r.phase,stride,back,front,lean,hipX,hipY,bodyX,bodyY,neckX,neckY,headAngle,size,along,nock,nocked,tether,
     gx,gy,lx,ly,angle,otherAngle,draw,pair,ax,ay,slide,push,hit,hurt,bell,casting,act,guard,heavy,weaponSkill};
 }
 
@@ -4076,16 +4099,25 @@ function poseGrip(g,s,x,y,glove){
 
 function poseWeapon(g,b,other){
   const {id}=b,x=other?b.lx:b.gx,y=other?b.ly:b.gy,a=other?b.otherAngle:b.angle;
-  const size=(b.pair?.61:.71)*(1-.13*b.slide);
-  g.save();g.translate(x,y);g.rotate(a);
+  const size=b.size;
+  g.save();g.translate(x,y);
+  if(id==="shield"){
+    // The crest stays above the point. Turn the face of the shield
+    // towards the blow instead of rotating it like a sword.
+    g.translate(4*Math.cos(a),3*Math.sin(a));
+    g.rotate(.38*b.lean+.16*Math.sin(a)-.14*b.guard);
+    g.scale(.81+.19*Math.abs(b.ay),1);
+    paintWeapon(id,-12*size,0,0,size,g,true);g.restore();return;
+  }
+  g.rotate(a);
+  if(!b.pair)g.scale(b.along,1);
   if(id==="bow"){
-    // Only the limbs of a held bow are baked. Draw the string to the nocking hand.
-    const nock=-25-19*b.draw;
-    g.translate(-17,0);paintWeapon(id,0,0,0,size,g,true);
-    g.beginPath();g.moveTo(-4,-36*size);g.lineTo(nock+17,0);g.lineTo(-4,36*size);
+    // The grip, tips and string all use the bow's own coordinates.
+    const tail=-b.nock/b.along,tip=tail+51;
+    paintWeapon(id,-26*size,0,0,size,g,true);
+    g.beginPath();g.moveTo(-31*size,-37*size);g.lineTo(tail,0);g.lineTo(-31*size,37*size);
     g.strokeStyle="#fff2c8";g.lineWidth=1.05;g.stroke();
-    if(!b.loose){
-      const tail=nock+17,tip=tail+51;
+    if(b.nocked){
       g.beginPath();g.moveTo(tail,0);g.lineTo(tip,0);g.strokeStyle="#dba671";g.lineWidth=2;g.stroke();
       g.beginPath();g.moveTo(tip+5,0);g.lineTo(tip-4,-3);g.lineTo(tip-2,0);g.lineTo(tip-4,3);
       g.fillStyle="#fff4d5";g.fill();
@@ -4094,7 +4126,16 @@ function poseWeapon(g,b,other){
     g.fillStyle="#694530";g.fillRect(-10,-2.7,22,5.4);
     g.fillStyle="#ccec8f";g.fillRect(9,-4,4,8);
   }else if(id){
-    paintWeapon(id,0,0,0,size,g);
+    paintWeapon(id,0,0,0,size,g,true);
+    if(id==="sickle"){
+      // Leave the chain hanging from the pommel when the grip turns.
+      g.translate(-22*size,0);g.scale(1/b.along,1);g.rotate(-a);
+      g.rotate(.17*b.stride+.33*b.push+.53*b.slide);
+      g.lineWidth=1.18;g.strokeStyle=weaponBook[id].color;
+      for(let i=0;i<5;i++){
+        g.beginPath();g.ellipse(0,2.6+i*3.1,i%2?1.05:2.05,3,0,0,TAU);g.stroke();
+      }
+    }
     if(id==="prism"||id==="bellstaff"){
       g.beginPath();g.arc((id==="prism"?64:48)*size,0,2+4*b.hit,0,TAU);
       g.fillStyle=weaponBook[id].color;g.fill();
@@ -4141,27 +4182,22 @@ function heroFrame(p){
   const b=heroPose(p);
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sheet.width,sheet.height);
   g.setTransform(density*b.dir,0,0,density,112*density,132*density);
-  const offFront=b.casting>0||b.pair;
-  const twoHands=b.id==="spear"||b.id==="hammer"||b.id==="glaive"||b.id==="bow"&&b.act>.1;
-  const high=b.back&&!b.slide&&b.gy<b.bodyY+6;
   const glove=b.id==="gauntlets";
+  const twoHands=b.id==="spear"||b.id==="hammer"||b.id==="glaive"||b.id==="bow"&&b.act>.1;
+  const nearBehind=b.back&&b.slide<.45;
+  const farBehind=b.back||(!b.pair&&!twoHands&&!b.casting);
   if(!b.back)drawSash(p,b,g);
   poseFoot(g,s,b,-1);poseFoot(g,s,b,1);
-  if(!offFront&&!twoHands){
-    poseArm(g,s,b,false);
-    if(b.pair)poseWeapon(g,b,true);
-    poseGrip(g,s,b.lx,b.ly,glove);
-  }
-  if(high){poseArm(g,s,b,true);poseWeapon(g,b,false);poseGrip(g,s,b.gx,b.gy,glove)}
-  paintHeroBody(g,s,b,p);
-  if(offFront||twoHands)poseArm(g,s,b,false);
-  if(!high){
-    poseArm(g,s,b,true);poseWeapon(g,b,false);
-    poseGrip(g,s,b.gx,b.gy,glove||b.id==="shield");
-  }
-  if(offFront||twoHands){
-    if(b.pair)poseWeapon(g,b,true);
-    poseGrip(g,s,b.lx,b.ly,glove);
+  // At each depth draw arms, weapon, then fingers. Both grips on a
+  // shared shaft belong behind the torso and sash when facing away.
+  for(let layer=0;layer<2;layer++){
+    if(layer===1)paintHeroBody(g,s,b,p);
+    const near=nearBehind===(layer===0),far=farBehind===(layer===0);
+    if(far)poseArm(g,s,b,false);
+    if(near){poseArm(g,s,b,true);poseWeapon(g,b,false)}
+    if(far&&b.pair)poseWeapon(g,b,true);
+    if(near)poseGrip(g,s,b.gx,b.gy,glove||b.id==="shield");
+    if(far)poseGrip(g,s,b.lx,b.ly,glove);
   }
   if(b.casting>0||b.bell>0){
     g.beginPath();g.arc(b.lx,b.ly,2.3+3*b.casting,0,TAU);
