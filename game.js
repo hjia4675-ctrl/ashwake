@@ -4537,40 +4537,218 @@ function drawChamber(){
     }
   }
 }
-function drawThresholds(){
-  for(let y=Math.max(0,Math.floor(camera.y/TILE));y<Math.min(MAZE_ROWS,Math.ceil((camera.y+H)/TILE));y++){
-    for(let x=Math.max(0,Math.floor(camera.x/TILE));x<Math.min(MAZE_COLS,Math.ceil((camera.x+W)/TILE));x++){
-      const lock=floor.seals[tileIndex(x,y)];
-      if(!lock)continue;
-      const left=x*TILE,top=y*TILE,open=openTile(floor,x,y), combat=lock===BOSS_ROOM_SEAL;
-      if(combat&&open)continue;
-      const color=combat?"#ff9278":lock===1?"#f2976c":"#8adebd";
-      ctx.fillStyle=combat?"#341620ed":open?color+"14":"#1b1521e0";ctx.fillRect(left,top,TILE,TILE);
-      if(!open){
-        const vertical=floor.seals[tileIndex(x,y-1)]===lock||floor.seals[tileIndex(x,y+1)]===lock;
-        ctx.save();ctx.translate(left+26,top+26);if(!vertical)ctx.rotate(PI/2);
-        for(const sign of [-1,1]){
-          line(sign*24,-26,sign*24,26,"#4b3635",5);
-          line(sign*22,-26,sign*22,26,color+"b7",1.35);
-          line(sign*15,-26,-sign*15,26,color+"6a",2);
-          line(sign*10,-26,-sign*10,26,"#e3b38052",1);
-        }
-        glow(0,0,30,color+"55");
-        ctx.rotate(PI*.25);ctx.fillStyle="#322232";ctx.fillRect(-7,-7,14,14);
-        ctx.lineWidth=1.3;ctx.strokeStyle=color;ctx.strokeRect(-7,-7,14,14);
-        ctx.fillStyle=color;ctx.fillRect(-3,-3,6,6);ctx.restore();
+// Seals are fixed for the lifetime of a floor. Join their tiles into a
+// single door, including the extra width at bends. No artwork goes in saves.
+const thresholdCache=new WeakMap();
+function thresholdSpans(map){
+  if(thresholdCache.has(map))return thresholdCache.get(map);
+  const spans=[];
+  for(let i=0;i<map.seals.length;i++){
+    const lock=map.seals[i];if(!lock)continue;
+    const x=i%MAZE_COLS,y=Math.floor(i/MAZE_COLS);
+    if((x&&map.seals[i-1]===lock)||map.seals[i-MAZE_COLS]===lock)continue;
+    const upright=map.seals[i+MAZE_COLS]===lock;
+    let n=1;
+    while((upright?y+n<MAZE_ROWS:x+n<MAZE_COLS)&&map.seals[i+n*(upright?MAZE_COLS:1)]===lock)n++;
+    spans.push({x:(x+(upright?1:n)*.5)*TILE,y:(y+(upright?n:1)*.5)*TILE,span:n*TILE,lock,upright});
+  }
+  thresholdCache.set(map,spans);
+  return spans;
+}
+// Take the actual materials from the ruin atlas. Each sample's long
+// axis follows the relief, leadwork, root, oak grain, wing, or brocade.
+const gateMaterials=[
+  [231,578,141,61,-.57,"#3c281d","#dfa364"],
+  [694,159,174,76,1.26,"#102635","#80bedc"],
+  [937,204,194,85,1.12,"#1b2418","#b2cb74"],
+  [123,455,147,43,-.34,"#301d1d","#ff7b36"],
+  [528,589,155,58,1.16,"#1e2737","#c5e2f6"],
+  [1044,530,191,70,-.85,"#281831","#b793d9"],
+  [1158,975,193,78,1.32,"#2a1219","#cd4332"]
+];
+function forgeThreshold(p,gate,level,open,stone){
+  const {span,lock}=gate,r=span/2,secret=lock===2,boss=lock===BOSS_ROOM_SEAL;
+  const [sx,sy,sw,sh,angle,dark,light]=gateMaterials[level];
+  const leak=boss?"#d84e2d":light;
+  let seed=(gate.x*811+gate.y*37+level*211)>>>0;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const band=(y,h,...colors)=>{
+    const g=p.createLinearGradient(0,y,0,y+h);
+    colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));return g;
+  };
+  const fill=(x,y,w,h,c)=>{p.fillStyle=c;p.fillRect(x,y,w,h)};
+  function block(x,y,w,h,k,shade){
+    if(stone)ruinStone(p,stone,x,y,w,h,k,shade);
+    else fill(x-w/2,y,w,h,stoneColors[level]);
+  }
+  function rivet(x,y,s){
+    p.beginPath();p.arc(x,y+.6,s+1,0,TAU);p.fillStyle="#07060bdd";p.fill();
+    p.beginPath();p.arc(x,y,s,0,TAU);p.fillStyle="#655448";p.fill();
+    fill(x-s*.48,y-s,s,.75,"#ddc9a0b5");
+  }
+  // Crops are bounded by chipped lips and proper side faces. A lengthwise
+  // sample keeps the carving aligned to the actual axis of the passage.
+  function relief(x,y,w,h,u,v,du,dv,a){
+    if(!stone)return;
+    p.save();p.beginPath();p.rect(x,y,w,h);p.clip();
+    p.translate(x+w/2,y+h/2);p.scale(w/du,h/dv);p.rotate(-a);
+    const extent=Math.ceil(Math.hypot(du,dv)*.5);
+    p.drawImage(stone,u-extent,v-extent,extent*2,extent*2,-extent,-extent,extent*2,extent*2);
+    p.restore();
+  }
+  const iron=band(-21,44,"#766557","#272026","#483c35","#1c1720","#100f14");
+  function strap(x,width){
+    p.save();p.translate(x,0);p.rotate((rnd()-.5)*.045);
+    fill(-width*.5-1,-22,width+3,49,"#06050ad1");
+    fill(-width*.5,-22,width,45,iron);
+    fill(-width*.5,-22,1,43,"#cbb08866");
+    fill(-width*.5,-22,width,1.1,"#ffe4ad8c");
+    for(const y of [-16,15])rivet(0,y,1.5);
+    p.restore();
+  }
+  function leaf(side){
+    p.save();p.scale(side,1);
+    const w=r-8;
+    fill(1,-23,w+8,50,"#110e12");
+    const count=Math.ceil(w/42);
+    for(let j=0;j<count;j++)block(1+(j+.5)*w/count,-22,w/count+2,45,level+j,dark+"4a");
+    // Set the weathered panel inside its metal channel. The reveal
+    // darkens towards the hinge, leaving just a sliver of light at the seam.
+    fill(1,-19,w,38,"#07060bd6");
+    relief(2,-17,w,34,sx,sy,sw,sh,angle);
+    fill(2,-17,w,34,band(-17,34,"#03020ac7",dark+"38",dark+"0a","#09070d74"));
+    const sideShade=p.createLinearGradient(1,0,r,0);
+    sideShade.addColorStop(0,"#06050cbe");sideShade.addColorStop(.13,"#06040a08");
+    sideShade.addColorStop(.65,dark+"13");sideShade.addColorStop(1,"#06050bcc");
+    fill(1,-22,w,45,sideShade);
+    for(const y of [-21,16]){
+      fill(2,y,w,5,band(y,5,"#97816b","#40362f","#1c1619","#0c0911"));
+      fill(4,y,w*.31,.7,"#e9d2af70");
+    }
+    if(level===3){
+      for(let x=16;x<r-24;x+=17){
+        fill(x,-16,4,32,"#100a09b8");
+        fill(x+.6,-15,1.2,30,band(-15,30,"#431f15",light,"#ffb348","#441711"));
       }
-
+    }
+    // Recessed drifts and trapped grit gather against the lower rail.
+    for(let j=0;j<w*.81;j++){
+      const x=rnd()*w,y=16-rnd()**3*(level===4?11:6);
+      fill(x,y,.5+rnd()*2.7,.4+rnd(),level===4?"#d9edff73":rnd()<.75?"#0b080e80":"#cfb08e54");
+    }
+    strap(r-20,10);
+    if(w>105)strap(w*(side===1?.51:.59),6);
+    strap(6,8);
+    p.restore();
+  }
+  function chain(y1,y2,sag){
+    // Individual forged links sag across the leaves under their own weight.
+    const end=r-19,n=Math.ceil(end/5),step=end*2/n;
+    for(let i=0;i<n;i++){
+      const t=(i+.5)/n;
+      p.save();p.translate(-end+step*(i+.5),y1+(y2-y1)*t+4*t*(1-t)*sag);
+      p.rotate(Math.atan2(y2-y1+4*(1-2*t)*sag,end*2));
+      const thin=i%2;
+      p.beginPath();p.ellipse(0,0,step*.69,thin?1.4:3.05,0,0,TAU);
+      p.lineWidth=4;p.strokeStyle="#07060bcb";p.stroke();
+      p.lineWidth=2.1;p.strokeStyle=band(-3,6,"#ad9270","#513a30","#72564a","#2c2420");p.stroke();
+      p.restore();
     }
   }
+  if(!open){
+    fill(-r-7,-35,span+14,91,band(-35,91,"#05040a00","#0504099c","#06040bde","#05040bbc","#05040c00"));
+    fill(-r,-20,span,51,"#09080c");
+    fill(-r,19,span,12,band(19,12,"#615044","#302529","#161119","#05030a"));
+    leaf(-1);leaf(1);
+    fill(-1.5,-22,3,46,"#070609");
+    glow(0,-2,49,leak+"56",p);
+    fill(-.72,-22,1.44,46,band(-22,46,dark,leak,leak,dark));
+    // An iron sliding bolt secures the shortcut. The main doors have
+    // ancient chains, doubled and crossed at the boss chamber.
+    if(secret){
+      fill(-34,-4,68,13,"#080611bb");
+      fill(-34,-5,68,9,band(-5,9,"#9c8a70","#514941","#1e2020","#100f13"));
+      for(const x of [-21,21]){
+        fill(x-4,-9,9,18,"#0b080fe1");
+        fill(x-3,-9,6,16,band(-9,16,"#92836b","#4c5f54","#252421","#484337"));
+        rivet(x,-6,1.1);rivet(x,5,1.1);
+      }
+    }else if(boss){chain(-14,10,6);chain(11,-14,5)}
+    else chain(-11,-10,13);
+    // The hanging lock follows gravity, even on a vertical gate.
+    p.save();if(gate.upright)p.rotate(-PI/2);
+    p.rotate((rnd()-.5)*.19);fill(-8,1,18,18,"#08060c94");
+    p.beginPath();p.arc(0,-2,5,Math.PI,TAU);p.lineWidth=4;p.strokeStyle="#160f11";p.stroke();
+    p.lineWidth=2;p.strokeStyle="#89765c";p.stroke();
+    block(0,-2,15,15,2,"#1b151850");
+    fill(-6,-1,12,12,band(-1,12,"#a78a60","#544439","#2f2420","#19131b"));
+    fill(-1,4,2,5,"#0c090c");p.beginPath();p.arc(0,4,1.75,0,TAU);p.fillStyle="#0c090c";p.fill();p.restore();
+  }else{
+    for(const y of [-8,7]){
+      fill(-r,y,span,2.7,"#0c0a1291");fill(-r,y+2.6,span,.95,"#a08c7066");
+    }
+  }
+  // Match the adjacent parapet, including its depth and irregular joints.
+  for(const side of [-1,1]){
+    p.save();p.translate(side*r,0);p.scale(side,1);
+    fill(-20,-31,38,74,band(-31,74,"#07050b00","#07050bba","#07050bf1","#07050b00"));
+    block(3,-26,33,61,level+1,"#0e0b16a0");
+    block(2,-29,31,30,level+3,"#170e1b53");
+    block(3,0,32,29,level+4,"#100f185e");
+    block(0,-20,24,42,level+2,"#20172272");
+    relief(-10,-19,20,38,555,1110,55,91,-.47);
+    fill(-10,-19,20,38,band(-19,38,"#110f1a33",dark+"36","#0606139c"));
+    for(const s of [-1,1]){
+      block(1,s*24-6,36,15,level+(s>0?3:1),"#1a121a49");
+      fill(-14,s*24+5,30,1,"#ba97606e");
+    }
+    if(!open){
+      glow(-17,1,39,leak+"47",p);
+      fill(-15,-14,1.5,28,band(-14,28,dark,leak,dark));
+    }
+    p.restore();
+  }
+}
+function drawStoneThresholds(){
+  const stone=masonryAtlas();
+  for(const gate of thresholdSpans(floor)){
+    const {x,y,lock,span,upright}=gate;
+    if(!inView(x,y,span*.5+60))continue;
+    const open=sealOpen(floor,lock);
+    if(open&&(lock===BOSS_ROOM_SEAL||lock===1&&floor.bossDoor?.locked))continue;
+    const w=span+50,h=114;
+    if(!gate.sheet||gate.open!==open||gate.stone!==stone||gate.level!==stage){
+      const sheet=document.createElement("canvas"),d=touchUI?1.5:2;
+      sheet.width=Math.ceil(w*d);sheet.height=Math.ceil(h*d);
+      const g=sheet.getContext("2d");
+      if(g&&g!==ctx&&!g.isContextLost?.()){
+        g.setTransform(d,0,0,d,sheet.width/2,sheet.height/2);
+        forgeThreshold(g,gate,stage,open,stone);
+        sheet.addEventListener("contextlost",()=>{if(gate.sheet===sheet)gate.sheet=null});
+        gate.sheet=sheet;gate.stone=stone;gate.open=open;gate.level=stage;
+      }else gate.sheet=null;
+    }
+    ctx.save();ctx.translate(x,y);if(upright)ctx.rotate(PI/2);
+    if(gate.sheet)ctx.drawImage(gate.sheet,-w/2,-h/2,w,h);
+    else forgeThreshold(ctx,gate,stage,open,null);
+    if(!open){
+      ctx.globalAlpha*=.09+(smallMotion?0:.035*Math.sin(visualTime*2.1));
+      glow(0,0,43,gateMaterials[stage][6],ctx);
+    }
+    ctx.restore();
+  }
+}
+function drawThresholds(){
+  drawStoneThresholds();
   for(const door of floor.doors){
     if(dist(player,door)>195)continue;
     const combat=door.type===BOSS_ROOM_SEAL, open=sealOpen(floor,door.type);
     if((combat&&open)||(door.type===1&&floor.bossDoor?.locked))continue;
     ctx.textAlign="center";ctx.font="700 14px system-ui";ctx.strokeStyle="#130e18";ctx.lineWidth=4;
-    ctx.fillStyle=door.type===2?"#ace9cf":"#ffc29e";
+    ctx.fillStyle=combat?"#ffad8f":door.type===2?"#ace9cf":"#ecd4b0";
     const message=combat?"首领战 · 房门封闭":door.type===2?(open?"止火密道":"止火密门 · 阀门未关闭"):(open?"封印出口":"封印出口 · 尚余 "+(floor.nodes.length-floor.cleared-1)+" 间");
-    ctx.strokeText(message,door.x,door.y-30);ctx.fillText(message,door.x,door.y-30);
+    const labelY=door.y-(open?30:45);
+    ctx.strokeText(message,door.x,labelY);ctx.fillText(message,door.x,labelY);
   }
   if(floor.tribute){
     const {x,y}=floor.tribute, color=routes.elite.color;
