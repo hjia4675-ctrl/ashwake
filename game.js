@@ -4566,6 +4566,132 @@ const gateMaterials=[
   [1044,530,191,70,-.85,"#281831","#b793d9"],
   [1158,975,193,78,1.32,"#2a1219","#cd4332"]
 ];
+// A small height buffer for the hardware only. Overlapping surfaces are
+// resolved before lighting, so rolled links can pass through each other.
+// This runs when the closed gate is baked, never in its normal draw path.
+function gateIronwork(p,gate,level){
+  const boss=gate.lock===BOSS_ROOM_SEAL,bolt=gate.lock===2;
+  const extent=gate.span/2-19,upright=gate.upright;
+  const d=2,w=(extent+14)*2*d,h=74*d;
+  const sheet=document.createElement("canvas");
+  sheet.width=w;sheet.height=h;
+  const q=sheet.getContext("2d");
+  if(!q||q===ctx||q.isContextLost?.())return;
+  const pic=q.createImageData(w,h);if(!pic?.data)return;
+  const z=new Float32Array(w*h),metal=new Uint8Array(w*h),pixels=pic.data;
+  let seed=(gate.x*57+gate.y*133+level*973)>>>0;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  // Sweep a round bar through 3D, storing only the exposed surface.
+  function dab(x,y,height,r,kind){
+    x=x*d+w/2;y=y*d+h/2;
+    const a=Math.ceil(x-r*d),b=x+r*d,c=Math.ceil(y-r*d),e=y+r*d;
+    for(let v=c;v<=e;v++)for(let u=a;u<=b;u++){
+      const k=v*w+u,f=r*r-((u-x)*(u-x)+(v-y)*(v-y))/(d*d);
+      if(f<=0)continue;
+      const front=height+Math.sqrt(f);
+      if(front>z[k]){z[k]=front;metal[k]=kind}
+    }
+  }
+  function chain(y0,y1,sag,lift){
+    const n=Math.max(7,2*Math.round(extent/(boss?12.3:10.9))+1),pitch=2*extent/n;
+    const radius=pitch*.36,straight=pitch*.295,bar=pitch*.14;
+    for(let i=0;i<n;i++){
+      const t=(i+.5)/n;
+      // Pull from the middle, with a little slack either side of the lock.
+      const bend=1-Math.abs(t*2-1);
+      const x=(t*2-1)*extent,y=y0+(y1-y0)*t+sag*bend*(1.35-.35*bend);
+      const slope=(y1-y0+(t<.5?2:-2)*sag*(1.35-.7*bend))/(2*extent);
+      const a=i===(n-1)/2?Math.atan2(y1-y0,2*extent):Math.atan(slope)+(rand()-.5)*.09;
+      const roll=(i%2?-.99:.54)+(rand()-.5)*.33;
+      const ca=Math.cos(a),sa=Math.sin(a),cr=Math.cos(roll),sr=Math.sin(roll);
+      const link=(u,v)=>dab(x+u*ca-v*cr*sa,y+u*sa+v*cr*ca,lift+v*sr,bar,1);
+      for(const side of [-1,1]){
+        for(let j=0;j<=16;j++)link(straight*(j/8-1),side*radius);
+        for(let j=0;j<=28;j++){
+          const turn=PI*(j/28-.5);
+          link(side*(straight+radius*Math.cos(turn)),radius*Math.sin(turn));
+        }
+      }
+    }
+    for(const s of [-1,1]){
+      const y=s>0?y1:y0;
+      for(let j=-4;j<=4;j+=.5)dab(s*extent,y+j,lift+2,1.85,2);
+      for(const j of [-4,4])dab(s*extent,y+j,lift+3,1.7,3);
+    }
+  }
+  if(boss){chain(-15,9,3,7);chain(11,-13,2,15)}
+  else if(!bolt)chain(-13,-11,11,7);
+
+  // The bow of the padlock passes behind one side of the fastening.
+  // The body always hangs down in screen space, including on vertical doors.
+  const a=(upright?-PI/2:0)+(bolt ? .09:boss?-.12:-.19);
+  const ca=Math.cos(a),sa=Math.sin(a),anchor=bolt?0:boss?1:-1;
+  const scale=boss?1.13:bolt ? .92:1,base=boss?17:9;
+  function shackle(x,y,depth){
+    dab((x*ca-y*sa)*scale,anchor+(x*sa+y*ca)*scale,base+depth,2.08*scale,1);
+  }
+  for(let j=0;j<=52;j++){
+    const u=j*PI/52;
+    shackle(6.2*Math.cos(u),.2-6.8*Math.sin(u),1+3*Math.cos(u));
+  }
+  for(let j=0;j<8;j+=.35){shackle(-6.2,j,-2+j*.76);shackle(6.2,j,4)}
+  // Laminated lock case, clipped corners, raised iron bands, old brass
+  // escutcheon. The key slot is cut into the plate, not painted on top.
+  for(let j=-27*d;j<=27*d;j++)for(let i=-27*d;i<=27*d;i++){
+    const x=(i*ca+j*sa)/(d*scale),y=(j*ca-i*sa)/(d*scale)-12.5;
+    const u=Math.abs(x),v=Math.abs(y);
+    const rim=Math.min(11.8-u,9.6-v,(17.5-u-v)*.707);
+    if(rim<0)continue;
+    const k=(j+h/2+anchor*d)*w+i+w/2;
+    let height=base+6+Math.min(rim,1.35)-.04*y,kind=2;
+    if(rim<.72)kind=1;
+    if(rim>1.4&&rim<2.05)height-=.78;
+    if(rim>2.05)height+=.55;
+    const rail=Math.min(1.62-Math.abs(u-7.9),rim-.95);
+    if(rail>0){height+=.85+Math.min(rail,.7);kind=1}
+    const key=Math.sqrt(x*x+(y+.5)*(y+.5)*.82);
+    if(key<5.05){
+      height+=1.1+Math.min(.8,5.05-key);kind=3;
+      if(key>3.78&&key<4.35)height-=.68;
+      if(x*x+(y+1.45)*(y+1.45)<1.65*1.65||u<.82&&y>-.7&&y<3.4){
+        height-=3.7;kind=4;
+      }
+    }
+    const head=(u-7.9)**2+(v-5.1)**2;
+    if(head<2.3){height+=Math.sqrt(2.3-head);kind=3}
+    z[k]=height;metal[k]=kind;
+  }
+
+  // Raking light and contact shadows follow the room, not the link.
+  const right=upright?-w:1,down=upright?1:w;
+  const tones=[[0,0,0],[88,84,81],[58,52,50],[125,89,52],[10,8,8]];
+  const tint=gateMaterials[level][6];
+  const spill=[1,3,5].map(k=>parseInt(tint.slice(k,k+2),16)/255);
+  for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
+    const i=y*w+x,k=i*4,v=z[i],kind=metal[i];
+    const cast=z[i-3*down+2*right]>v+1.35;
+    if(!kind){
+      pixels[k+3]=cast?138:z[i-down]||z[i+right]?86:0;
+      continue;
+    }
+    const dx=clamp(z[i-right]-z[i+right],-2,2),dy=clamp(z[i-down]-z[i+down],-2,2);
+    const inv=1/Math.sqrt(1+dx*dx+dy*dy);
+    const lit=(.42*dx-.69*dy+.59)*inv;
+    const shine=Math.max(0,(.26*dx-.41*dy+.874)*inv);
+    const occlusion=clamp((z[i+1]+z[i-1]+z[i+w]+z[i-w])*.25-v,0,1);
+    const light=(.41+.76*Math.max(0,lit))*(cast ? .59:1)*(1-.42*occlusion);
+    const grain=rand(),rust=clamp(.43*Math.sin(.42*x+.31*y)+.28*Math.sin(.14*x-.64*y)+grain-.72,0,1);
+    const gloss=(kind===1?139:kind===3?84:42)*shine**19*(1-rust)*(cast ? .18:1);
+    const mineral=kind===4?0:Math.max(0,dx-dy)*inv*25;
+    for(let c=0;c<3;c++){
+      const oxide=rust*(c===0?36:c===1?4:-15);
+      pixels[k+c]=kind===4?9:(tones[kind][c]+oxide+grain*27-12)*light+gloss+mineral*spill[c];
+    }
+    pixels[k+3]=255;
+  }
+  q.putImageData(pic,0,0);
+  p.drawImage(sheet,-w/(2*d),-h/(2*d),w/d,h/d);
+}
 function forgeThreshold(p,gate,level,open,stone){
   const {span,lock}=gate,r=span/2,secret=lock===2,boss=lock===BOSS_ROOM_SEAL;
   const [sx,sy,sw,sh,angle,dark,light]=gateMaterials[level];
@@ -4641,27 +4767,6 @@ function forgeThreshold(p,gate,level,open,stone){
     strap(6,8);
     p.restore();
   }
-  function chain(y1,y2,sag){
-    // Individual forged links sag across the leaves under their own weight.
-    const end=r-19,n=Math.ceil(end/5),step=end*2/n;
-    for(let i=0;i<n;i++){
-      const t=(i+.5)/n;
-      p.save();p.translate(-end+step*(i+.5),y1+(y2-y1)*t+4*t*(1-t)*sag);
-      p.rotate(Math.atan2(y2-y1+4*(1-2*t)*sag,end*2));
-      const thin=i%2;
-      p.beginPath();p.ellipse(0,0,step*.69,thin?1.4:3.05,0,0,TAU);
-      p.lineWidth=4;p.strokeStyle="#07060bcb";p.stroke();
-      p.lineWidth=2.1;p.strokeStyle=band(-3,6,"#ad9270","#513a30","#72564a","#2c2420");p.stroke();
-      p.restore();
-    }
-    // Clamp the last link into each existing iron strap.
-    for(const side of [-1,1]){
-      const x=side*end,y=side<0?y1:y2;
-      fill(x-3.5,y-4,7,10,"#09070abc");
-      fill(x-3,y-4,6,8,band(y-4,8,"#746356","#302b2a","#19171b","#493e35"));
-      rivet(x,y,1.35);
-    }
-  }
   if(!open){
     fill(-r-7,-35,span+14,91,band(-35,91,"#05040a00","#0504099c","#06040bde","#05040bbc","#05040c00"));
     fill(-r,-20,span,51,"#09080c");
@@ -4680,8 +4785,8 @@ function forgeThreshold(p,gate,level,open,stone){
         fill(x-3,-9,6,16,band(-9,16,"#92836b","#4c5f54","#252421","#484337"));
         rivet(x,-6,1.1);rivet(x,5,1.1);
       }
-    }else if(boss){chain(-14,10,6);chain(11,-14,5)}
-    else chain(-11,-10,13);
+    }
+    gateIronwork(p,gate,level);
   }else{
     for(const y of [-8,7]){
       fill(-r,y,span,2.7,"#0c0a1291");fill(-r,y+2.6,span,.95,"#a08c7066");
