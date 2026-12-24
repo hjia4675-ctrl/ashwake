@@ -2172,7 +2172,7 @@ const FINAL_SENTINEL_WARNING=.55;
 const ARCHER_FRAME=[1083,77,353,402];
 const arenas = ["arena", "arena-2", "arena-3", "arena-4", "arena-5", "arena-6", "arena-7"];
 const art = {};
-const namedArt={reliquary:"reliquary.webp",bellstone:"sanctum.webp",hero:"hero-yellow.webp",openingSprites:"sprites-preview.webp",openingArena:"arena-preview.webp",sprites:"sprites.webp"};
+const namedArt={floorcraft:"floorcraft.webp",reliquary:"reliquary.webp",bellstone:"sanctum.webp",hero:"hero-yellow.webp",openingSprites:"sprites-preview.webp",openingArena:"arena-preview.webp",sprites:"sprites.webp"};
 function artUrl(source){return openingArt[source] ?? source;}
 function requestArt(name,priority="auto",retry=false){
   if(art[name]&&!retry){
@@ -3848,7 +3848,7 @@ function* paintEntrances(pen,map,color){
     yield;
   }
 }
-let terrainJob=null,sceneryStone=null,sceneryRelief=null;
+let terrainJob=null,sceneryStone=null,sceneryRelief=null,sceneryCraft=null;
 function invalidateScenery(){
   if(floor)floor.sceneryScale=0;
   terrainJob=null;sceneryRetryAt=0;
@@ -4104,306 +4104,115 @@ function reliefAtlas(){
 }
 let reliefLevel=-1;
 function hasSeal(n){return n.form==="landing"||n.form==="nave"}
-// Shallow floorwork, baked once below the surface grain, shadows and light.
-// Coordinates are relative to the actual pillars and breaches of each form.
-// Use one scratch surface at load time. Separate the relief from the room
-// so only the new cuts, not the stone texture or floor lighting, cast shadows.
-let carvingPad=null;
-function dressSideRoom(p,n,level){
-  if(hasSeal(n))return;
-  const scale=touchUI?1:1.5;
-  const [l,t,w,h]={
-    cloister:[-222,-184,444,368],rift:[-310,-264,464,528],
-    chapel:[-30,-208,260,344],switchback:[-270,-208,540,416],
-    basin:[-296,-124,506,362],archives:[28,-216,212,432],
-    gallery:[-310,-160,620,320]
-  }[n.form];
-  if(!carvingPad||carvingPad.scale!==scale||carvingPad.q.isContextLost?.()){
-    const c=document.createElement("canvas");c.width=620*scale;c.height=528*scale;
-    const q=c.getContext("2d",{willReadFrequently:true});
-    if(!q||q===p||q===ctx||!q.getImageData||q.isContextLost?.()){
-      traceFloorwork(p,n,level);return;
-    }
-    carvingPad={c,q,scale,height:new Int16Array(c.width*c.height)};
-  }
-  const {q,c,height}=carvingPad,W=w*scale,H=h*scale;
-  q.setTransform(1,0,0,1,0,0);q.clearRect(0,0,W,H);
-  q.save();q.setTransform(n.flip*scale,0,0,scale,(-l-n.flip*n.x)*scale,(-t-n.y)*scale);
-  traceFloorwork(q,n,level);q.restore();
-  const pixels=q.getImageData(0,0,W,H),v=pixels.data;
-  const fabric=n.form==="archives",cut=n.form==="rift";
-  // Dark recessed beds, lighter metal or stone above them. A broad bevel
-  // and a fine bevel share the direction of the actual clerestory.
-  for(let j=0,i=0;j<W*H;j++,i+=4){
-    height[j]=v[i+3]?((v[i]*2+v[i+1]*3+v[i+2]-305)*v[i+3])>>10:0;
-  }
-  const step=scale>1?2:1,far=W*step;
-  const gain=fabric?.46:cut?.74:1;
-  for(let j=far+step;j<W*H-far-step;j++){
-    const i=j*4,a=v[i+3],z=height[j],front=height[j-far+step];
-    if(!a&&!front&&!height[j+W-1])continue;
-    const fine=height[j-1]-height[j+1]+height[j+W]-height[j-W];
-    const slope=(fine*.45+height[j+far-step]-front)*gain;
-    const occlusion=Math.max(0,front-z)*gain;
-    const grain=((Math.imul(j+level*277,1664525)>>>13)&15)-8;
-    if(!a){
-      if(front>4){
-        v[i]=11;v[i+1]=7;v[i+2]=15;v[i+3]=Math.min(91,occlusion*.85);
-      }
-      continue;
-    }
-    const light=Math.max(-82,Math.min(138,slope*.81-occlusion*.31));
-    v[i]+=light+grain;v[i+1]+=light*.94+grain;v[i+2]+=light*.82+grain;
-    v[i+3]=Math.min(221,a*(.98+grain*.012)+Math.min(38,Math.abs(slope)*.34));
-  }
-  q.putImageData(pixels,0,0);
-  p.save();p.translate(n.x,n.y);p.scale(n.flip,1);
-  p.drawImage(c,0,0,W,H,l,t,w,h);p.restore();
+// Side rooms use the same world lighting as the nave. Feather the torn edges
+// of each material once, before the grain, pillar shadows and light shafts.
+function floorcraftAtlas(){
+  const a=art.floorcraft;
+  return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-function traceFloorwork(p,n,level){
+function floorPanel(atlas,id){
+  return scenicPlate("floor-panel-"+id,304,304,(q,w,h)=>{
+    // Irregular inset contours keep the material from reading as a square
+    // or a circular decal. No pixel readback, and no gameplay RNG.
+    const round=id===11||id===5||id===1;
+    const exponent=round ? 1 : (id===8||id===9 ? .77 : .58);
+    const phase=id*2.37;
+    for(let k=0;k<16;k++){
+      const r=147-k*(round?3.4:4.6);
+      q.beginPath();
+      for(let i=0;i<96;i++){
+        const a=i*Math.PI/48, x=Math.cos(a),y=Math.sin(a);
+        const edge=round?1:.94+.035*Math.sin(5*a+phase)+.022*Math.cos(9*a-phase)+.013*Math.sin(22*a+phase);
+        q.lineTo(152+r*edge*Math.sign(x)*Math.pow(Math.abs(x),exponent),
+                 152+r*edge*Math.sign(y)*Math.pow(Math.abs(y),exponent));
+      }
+      q.closePath();q.globalAlpha=.025+k*.028;q.fill();
+    }
+    q.globalAlpha=1;q.globalCompositeOperation="source-in";
+    const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
+    q.drawImage(atlas,u,v,303,303,0,0,w,h);
+    // Compress the midtones to preserve the floor's value range in shadow.
+    q.globalCompositeOperation="source-atop";
+    q.fillStyle="#120e1c38";q.fillRect(0,0,w,h);
+  });
+}
+function dressSideRoom(p,n,level,atlas){
   if(hasSeal(n))return;
-  let seed=(n.tx*991+n.ty*167+level*1453+n.number*379)>>>0;
-  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const tone=["#d19a60","#85bbbc","#bdba73","#d28e5b","#b3c9d8","#b296c6","#d79673"][level];
   p.save();p.translate(n.x,n.y);p.scale(n.flip,1);
-  const metal=p.createLinearGradient(-214,-113,214,145);
-  ["#644933",tone,"#8a7463","#dec491","#766350",tone,"#694f3c"].forEach((v,i)=>metal.addColorStop(i/6,v));
-  p.lineJoin="round";p.lineCap="round";
-  const incise=(width=1,amount=.42,ink=metal)=>{
-    p.globalAlpha=amount*.76;p.strokeStyle="#080611";p.lineWidth=width+3.15;p.stroke();
-    p.globalAlpha=amount*.6;p.strokeStyle="#614431";p.lineWidth=width+1.25;p.stroke();
-    p.globalAlpha=amount;p.strokeStyle=ink;p.lineWidth=width;p.stroke();p.globalAlpha=1;
-  };
-  const path=(points,width,amount,ink)=>{
-    p.beginPath();p.moveTo(...points[0]);
-    for(let i=1;i<points.length;i++)p.lineTo(...points[i]);
-    incise(width,amount,ink);
-  };
-  const leaf=(x,y,angle,len,breadth,shade,amount)=>{
+  // The slots come from the saved maze. A second visit keeps the same design.
+  const turn=level%2,shift=(n.slot+level)%3-1;
+  const lay=(id,x,y,w,h,angle,opacity)=>{
+    const tile=floorPanel(atlas,id);
+    if(!tile)return;
     p.save();p.translate(x,y);p.rotate(angle);
-    p.beginPath();p.moveTo(0,0);p.quadraticCurveTo(len*.53,-breadth,len,0);
-    p.quadraticCurveTo(len*.49,breadth,0,0);p.closePath();
-    p.fillStyle=shade;p.globalAlpha=amount;p.fill();
-    p.strokeStyle="#100f19";p.lineWidth=1.15;p.stroke();
-    p.fillStyle="#f6d395";p.globalAlpha=amount*.46;
-    p.beginPath();p.moveTo(0,0);p.quadraticCurveTo(len*.53,-breadth,len,0);p.fill();
-    p.globalAlpha=amount;
-    p.beginPath();p.moveTo(0,0);p.quadraticCurveTo(len*.42,breadth*.1,len*.91,0);
-    p.strokeStyle="#110d19";p.lineWidth=1;p.stroke();p.restore();
+    p.scale(Math.sign(w),Math.sign(h));w=Math.abs(w);h=Math.abs(h);
+    p.globalCompositeOperation="source-over";p.globalAlpha=opacity;
+    p.drawImage(tile,-w/2,-h/2,w,h);
+    p.globalCompositeOperation="overlay";p.globalAlpha=.56*opacity;
+    p.drawImage(tile,-w/2,-h/2,w,h);
+    p.restore();
   };
   switch(n.form){
-    case "cloister":{
-      // Four stone arcade springs meet in an open, clover-shaped court.
-      for(const sx of [-1,1])for(const sy of [-1,1]){
-        p.save();p.scale(sx,sy);
-        for(const d of [0,7]){
-          p.beginPath();p.moveTo(0,137+d);
-          p.bezierCurveTo(51,134+d,85+d,106,91+d,61+d);
-          p.bezierCurveTo(137,58+d,178+d,43,196+d,0);
-          incise(d?1:2.4,d?.3:.45);
-        }
-        p.beginPath();p.moveTo(86,61);p.quadraticCurveTo(105,36,123,46);
-        p.bezierCurveTo(150,60,106,106,83,87);p.bezierCurveTo(70,76,85,59,94,72);
-        incise(1.7,.52);
-        for(let i=0;i<7;i++){
-          const a=i*.207+.09;
-          leaf(156-56*Math.cos(a),104+54*Math.sin(a),2.84-a,12+rnd()*11,8,metal,.45);
-          leaf(156-56*Math.cos(a),104+54*Math.sin(a),1.28-a,17+rnd()*10,7,metal,.27+rnd()*.19);
-        }
-        p.restore();
+    case "cloister":
+      if(turn){
+        // A broken acanthus frieze turns around opposing column bases.
+        lay(0,131,-76,329,302,.28,.68);
+        lay(0,-131,76,329,302,Math.PI+.28,.62);
+        lay(14,-62,-135,194,157,.41,.52);
+      }else{
+        lay(1,0,-10,414,382,shift*.1,.78);
+        lay(14,203,122,192,157,-.16,.59);
       }
       break;
-    }
-    case "rift":{
-      // Mineral veins split at the two bridge abutments. Short bronze
-      // staples straddle the widest fissures across the old flagstones.
-      for(const side of [-1,1]){
-        let x=132,y=side*12;
-        for(let i=0;i<16;i++){
-          const dx=-12-rnd()*15,dy=side*(4+rnd()*17);
-          const nx=x+dx,ny=y+dy;
-          const split=[[x,y],[x+dx*.68,y+dy*.14],[nx,ny]];
-          path(split,4.2-i*.16,.61-i*.013,"#120f1b");
-          path(split,1.35+rnd()*.95,.64-i*.013,metal);
-          if(i%3===1){
-            path([[nx,ny],[nx-7,ny+side*17],[nx-24,ny+side*23],[nx-35,ny+side*(30+rnd()*35)]],1.25,.44);
-            const u=x+dx*.35,v=y+dy*.08;
-            p.save();p.translate(u,v);p.rotate(-side*.36);
-            p.fillStyle="#0c0b1499";p.fillRect(-4,-11,9,23);
-            p.fillStyle="#ac895c9c";p.fillRect(-2,-11,4,21);
-            for(const end of [-9,9]){
-              p.beginPath();p.arc(0,end,3.2,0,TAU);p.fillStyle="#855a38";p.fill();
-              p.fillStyle="#ebc18b";p.fillRect(-1,end-2,2,2);
-            }
-            p.restore();
-          }
-          x=nx;y=ny;
-        }
+    case "chapel":
+      if(turn){
+        // The broken side of the window faces into the aisle.
+        lay(4,84,-44,383,370,.12+shift*.09,.9);
+      }else lay(5,44,-26,362,366,0,.7);
+      break;
+    case "gallery":
+      if(turn){
+        lay(13,-22*shift,-10,471,399,shift*.17,.78);
+        lay(14,249,53,184,140,.28,.51);
+      }else{
+        for(const side of [-1,1])lay(12,side*161,0,side*329,312,side*.12,.76);
       }
       break;
-    }
-    case "chapel":{
-      // A row of leaded lancets. Missing pieces expose the original tile.
-      p.save();p.translate(104,-51);p.rotate(.21);
-      const glass=[tone,"#64878b","#af733e","#cbb599","#645674"];
-      for(let i=-1;i<=1;i++){
-        p.save();p.translate(i*48,0);
-        const top=i===0?-126:-73;
-        p.beginPath();p.moveTo(-21,82);p.lineTo(-21,top+47);
-        p.quadraticCurveTo(-21,top+20,0,top);p.quadraticCurveTo(21,top+20,21,top+47);
-        p.lineTo(21,82);p.closePath();incise(2.7,.51);p.clip();
-        for(let j=-7;j<=4;j++)for(let k=-1;k<=1;k++){
-          if(rnd()<.2)continue;
-          const u=k*21,v=j*24+(k?12:0);
-          p.beginPath();p.moveTo(u,v-11);p.lineTo(u+9.6,v);p.lineTo(u,v+11);p.lineTo(u-9.6,v);
-          p.closePath();p.globalAlpha=.21+rnd()*.21;p.fillStyle=glass[Math.floor(rnd()*glass.length)];p.fill();
-          p.strokeStyle="#302536";p.lineWidth=1.75;p.stroke();
-          p.beginPath();p.moveTo(u-8,v);p.lineTo(u,v-10);p.lineTo(u+7,v);p.lineTo(u+1,v+3);
-          p.fillStyle="#ffe6b472";p.fill();
-        }
-        p.globalAlpha=1;
-        for(const s of [-1,1]){
-          p.beginPath();p.moveTo(0,82);p.lineTo(0,top+79);
-          p.quadraticCurveTo(0,top+60,s*11,top+52);p.quadraticCurveTo(s*21,top+60,s*21,top+79);
-          incise(1.3,.45);
-        }
-        p.beginPath();p.arc(0,top+36,12,0,TAU);incise(1.8,.58);
-        for(let k=0;k<6;k++)leaf(0,top+36,k*PI/3,10,5,tone,.71);
-        p.restore();
-      }
-      for(let j=0;j<26;j++){
-        const x=(rnd()-.5)*176,y=85+63*rnd()**2;
-        p.globalAlpha=.18+.23*rnd();p.fillStyle=glass[j%5];
-        p.beginPath();p.moveTo(x,y);p.lineTo(x+1+8*rnd(),y-3);p.lineTo(x+3,y+6*rnd());p.fill();
-      }
-      p.restore();break;
-    }
-    case "switchback":{
-      // An old meander pavement turns with the two offset platforms.
-      for(const side of [-1,1]){
-        p.save();if(side<0)p.rotate(PI);
-        for(const d of [0,22]){
-          path([[252,49-d],[90-d,49-d],[90-d,168+d],[-38,168+d]],1.45,.45);
-        }
-        for(const [x,y,angle,num] of [[104,38,0,5],[79,62,PI/2,4],[60,179,PI,4]]){
-          p.save();p.translate(x,y);p.rotate(angle);
-          for(let i=0;i<num;i++){
-            p.fillStyle=i%2?"#251f293e":"#21171e59";p.fillRect(-3,-10,26,20);
-            p.fillStyle="#e6c59462";p.fillRect(-2,-10,24,.95);
-            if(rnd()>.11)path([[0,6],[0,-6],[20,-6],[20,5],[8,5],[8,0],[13,0]],2,.36+rnd()*.13);
-            p.translate(27,0);
-          }
-          p.restore();
-        }
-        p.restore();
+    case "basin":
+      // The shallow shore is deliberately off centre, with stones underfoot.
+      if(turn){
+        lay(9,-23,24,516,428,-.2,.79);
+        lay(8,171,-87,-290,253,.26,.59);
+      }else{
+        lay(8,-37,18,573,481,.09*shift,.82);
+        lay(14,203,-101,211,165,-.15,.52);
       }
       break;
-    }
-    case "basin":{
-      // A tide line with overlapping broken wave crests and water lilies.
-      p.save();p.translate(-22,29);p.rotate(-.27);
-      const patina=p.createRadialGradient(-64,48,6,-64,48,164);
-      patina.addColorStop(0,"#345b6261");patina.addColorStop(1,"#24384700");
-      p.fillStyle=patina;p.fillRect(-231,-120,335,335);
-      for(let j=0;j<3;j++){
-        p.beginPath();p.moveTo(-202,12+j*13);
-        p.bezierCurveTo(-148,139+j*11,57,146+j*10,169,38+j*13);incise(j===1?2.3:1.3,.55);
-      }
-      for(let i=0;i<44;i++){
-        const x=rnd()*294-148,y=83-x*x*.0029-rnd()*30;
-        p.fillStyle=i%3?"#afdcd738":"#d8c99d70";p.fillRect(x,y,2+rnd()*10,.55+rnd()*.8);
-      }
-      for(let k=0;k<8;k++){
-        const x=-152+k*38,y=100-x*x*.0028;
-        p.save();p.translate(x,y);p.rotate(-.0052*x);
-        for(let i=0;i<3;i++){
-          p.beginPath();p.moveTo(-19,i*4);
-          p.bezierCurveTo(-3,-11-i*4,3,-11-i*4,19,i*4);incise(1.2,.51);
-        }
-        p.restore();
-      }
-      for(let i=0;i<6;i++){
-        const x=-156+i*8,y=18+i*6;
-        p.beginPath();p.moveTo(x,y);p.quadraticCurveTo(x-7,-32,x-61+i*14,-79+15*Math.cos(i));
-        incise(1.6,.48);
-        leaf(x-61+i*14,-79+15*Math.cos(i),-2.15+i*.1,24+rnd()*15,7,tone,.48);
-      }
-      for(const [x,y,r] of [[-113,-6,45],[-68,29,23],[117,25,28]]){
-        for(let k=-3;k<=3;k++)leaf(x,y,k*.47-PI*.5,r*(1-.06*Math.abs(k)),r*.47,metal,.64);
-        p.beginPath();p.ellipse(x,y+2,r*1.25,5,0,0,PI);incise(1.35,.49);
-      }
-      p.restore();break;
-    }
-    case "archives":{
-      // Remnant of a woven runner, with loose brass corner pieces and
-      // a few vellum leaves caught near its fraying hem.
-      p.save();p.translate(129,-2);
-      const dye=[ "#652e29","#24404a","#394431","#713c29","#39485b","#463254","#68282e" ][level];
-      p.globalAlpha=.39;p.fillStyle=dye;
-      p.beginPath();p.moveTo(-59,-188);p.lineTo(59,-188);
-      for(let j=59;j>=-59;j-=2)p.lineTo(j,174-rnd()*10-Math.max(0,15-Math.abs(j+26))*1.7);
-      p.closePath();p.fill();p.globalAlpha=1;
-      for(let y=-182;y<158;y+=2){
-        p.fillStyle=rnd()<.5?"#d5af821a":"#0d071b36";p.fillRect(-57,y,114,.8);
-      }
-      for(const s of [-1,1]){
-        path([[s*57,165],[s*57,-184],[-s*57,-184]],2,.41);
-        path([[s*41,154],[s*41,-168],[-s*41,-168]],1.15,.52);
-        for(let j=-155;j<145;j+=18){
-          leaf(46*s,j,.81*s,11,6,metal,.54);
-          leaf(46*s,j+16,-.81*s,11,6,metal,.38);
-        }
-      }
-      for(let k=-2;k<=2;k++){
-        const y=54*k;
-        path([[0,y-27],[-35,y],[0,y+27],[35,y],[0,y-27]],1.2,.36);
-        for(let j=0;j<4;j++)leaf(0,y,j*PI/2,17,10,metal,.23);
-      }
-      for(let j=-56;j<58;j+=3){
-        const y=170-Math.max(0,15-Math.abs(j+26))*1.6;
-        path([[j,y],[j+rnd()*5,y+5+11*rnd()]],.7,.3);
-      }
-      for(const [x,y,a] of [[-22,-126,-.33],[-47,-103,.17],[49,109,.51]]){
-        p.save();p.translate(x,y);p.rotate(a);p.fillStyle="#100c16a3";p.fillRect(-12,-15,27,36);
-        const page=p.createLinearGradient(-13,-6,13,6);
-        page.addColorStop(0,"#755331d4");page.addColorStop(.37,"#ebd197b9");page.addColorStop(1,"#ac8454c7");
-        p.fillStyle=page;p.beginPath();p.moveTo(-13,-18);p.lineTo(13,-18);p.lineTo(13,11);
-        p.lineTo(6,18);p.lineTo(-13,18);p.closePath();p.fill();
-        p.fillStyle="#ffe0a0a6";p.beginPath();p.moveTo(6,18);p.lineTo(5,11);p.lineTo(13,11);p.fill();
-        p.fillStyle="#291f2bb0";
-        for(let i=0;i<6;i++)p.fillRect(-9,-12+i*4,10+8*rnd(),1.6);
-        p.restore();
-      }
-      p.restore();break;
-    }
-    case "gallery":{
-      // A pair of swept feather reliefs set into the long axis of the hall.
-      for(const side of [-1,1]){
-        p.save();p.scale(side,1);
-        for(let j=0;j<10;j++){
-          const x=81+7*j,y=68-8*j,d=206-j*7;
-          const endX=x+d,endY=y-22-j*9;
-          p.beginPath();p.moveTo(x,y);p.bezierCurveTo(x+d*.35,y-29,endX-66,endY+54,endX,endY);
-          p.bezierCurveTo(endX-36,endY+47,x+49,y+16,x,y);p.closePath();
-          p.fillStyle=j%2?tone:metal;p.globalAlpha=.25+rnd()*.1;p.fill();incise(1.55,.48);
-          p.beginPath();p.moveTo(x+3,y+1);p.bezierCurveTo(x+53,y-8,endX-44,endY+42,endX-3,endY+4);
-          incise(.93,.5);
-          for(let i=0;i<6;i++){
-            const f=i/8+.11;
-            const xx=x+d*f,yy=y+(endY-y)*f+Math.sin(f*PI)*11;
-            p.beginPath();p.moveTo(xx,yy);p.lineTo(xx+9,yy-5-j*.26);
-            p.strokeStyle="#d8b68156";p.lineWidth=.9;p.stroke();
-          }
-        }
-        p.beginPath();p.moveTo(67,46);p.bezierCurveTo(123,-63,212,14,279,-131);incise(3,.54);
-        for(let i=0;i<9;i++){
-          const x=81+i*18;
-          leaf(x,25-i*6,-.98,37+rnd()*21,15,metal,.42);
-        }
-        p.restore();
+    case "archives":
+      if(turn){
+        lay(10,69,-37,472,440,-.13+shift*.1,.78);
+        lay(15,-60,130,188,170,.24,.8);
+      }else{
+        lay(11,77,3,408,407,.32*shift,.77);
+        lay(15,-143,-122,219,184,-.32,.7);
       }
       break;
-    }
+    case "switchback":
+      // Alternate wood and inlaid stone across the two offset landings.
+      if(turn){
+        lay(7,0,0,469,530,0,.8);
+        for(const s of [-1,1])lay(6,s*192,s*105,264,268,0,.61);
+      }else{
+        lay(6,0,0,525,483,-.08,.62);
+        for(const s of [-1,1])lay(7,s*189,s*111,286,295,Math.PI/2,.68);
+      }
+      break;
+    case "rift":
+      // Align the split with the actual chasm at x=3 tiles. The bridges
+      // and the open void are painted later and stay on top of the fault.
+      lay(3,-51,4,541,480,turn?1.5:-.1,.65);
+      lay(2,3*TILE,0,338,552,0,.84);
+      break;
   }
   p.restore();
 }
@@ -4785,7 +4594,7 @@ function terrainDensity(){
   if(!masonryAtlas()||terrainReduced)return touchUI?.5:1;
   return touchUI?MOBILE_TERRAIN_SCALE:1.5;
 }
-function* paintMaze(map,level,img,density,stone,relief){
+function* paintMaze(map,level,img,density,stone,relief,craft){
   const area=terrainBounds(map,stone);
   const width=Math.ceil((area.right-area.left)*density),height=Math.ceil((area.bottom-area.top)*density);
   if(scenery.width!==width)scenery.width=width;
@@ -4799,11 +4608,11 @@ function* paintMaze(map,level,img,density,stone,relief){
   else paintLandscape(pen,map,level,img);
   yield;
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
-  if(sculpted){
+  if(sculpted&&craft){
     yield;
     for(const n of map.nodes){
       if(hasSeal(n))continue;
-      dressSideRoom(pen,n,level);
+      dressSideRoom(pen,n,level,craft);
       if(touchUI)yield;
     }
   }
@@ -4824,9 +4633,9 @@ function* paintMaze(map,level,img,density,stone,relief){
   return !pen.isContextLost?.();
 }
 function advanceScenery(map,level,img,density){
-  const stone=masonryAtlas(),relief=reliefAtlas();
-  if(!terrainJob||terrainJob.map!==map||terrainJob.img!==img||terrainJob.density!==density||terrainJob.stone!==stone||terrainJob.relief!==relief){
-    terrainJob={map,img,density,stone,relief,steps:paintMaze(map,level,img,density,stone,relief)};
+  const stone=masonryAtlas(),relief=reliefAtlas(),craft=floorcraftAtlas();
+  if(!terrainJob||terrainJob.map!==map||terrainJob.img!==img||terrainJob.density!==density||terrainJob.stone!==stone||terrainJob.relief!==relief||terrainJob.craft!==craft){
+    terrainJob={map,img,density,stone,relief,craft,steps:paintMaze(map,level,img,density,stone,relief,craft)};
 
     map.sceneryScale=0;
   }
@@ -4837,11 +4646,11 @@ function advanceScenery(map,level,img,density){
   }while(!result.done&&(!touchUI||slices<8&&Date.now()<deadline));
   if(!result.done)return;
   terrainJob=null;
-  if(result.value){map.sceneryImage=img;map.sceneryScale=density;sceneryStone=stone;sceneryRelief=relief}
+  if(result.value){map.sceneryImage=img;map.sceneryScale=density;sceneryStone=stone;sceneryRelief=relief;sceneryCraft=craft}
   else{terrainReduced=true;sceneryRetryAt=Date.now()+750}
 }
 function prepareScenery(map,level,img,density){
-  if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img&&sceneryStone===masonryAtlas()&&sceneryRelief===reliefAtlas())||Date.now()<sceneryRetryAt)return;
+  if(sceneryLost||(map.sceneryScale===density&&map.sceneryImage===img&&sceneryStone===masonryAtlas()&&sceneryRelief===reliefAtlas()&&sceneryCraft===floorcraftAtlas())||Date.now()<sceneryRetryAt)return;
   try{
     advanceScenery(map,level,img,density);
   }catch{
@@ -7103,6 +6912,7 @@ function enableStart(){
   if(touchUI&&!hasStoredRun)requestArt(arenas[0],"low");
   requestArt("bellstone","low");
   requestArt("reliquary","low");
+  requestArt("floorcraft","low");
 }
 if(ctx){
   syncTouchLayout();resize();syncSound();updateBest();
