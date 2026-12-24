@@ -4089,12 +4089,12 @@ function* layFlagstones(p,map,level,craft){
         const cw=Math.ceil((w+1)*dx),ch=Math.ceil((h+1)*dy);
         // Integral texel offsets preserve the fine chisel ridges on phones.
         const sx=Math.round(l-n.x+400+(tone-.5)*3.4),sy=Math.round(t-n.y+300+(rise-.5)*4);
-        const polish=clamp(.45+rise*.36+tone*.47,.45,1);
+        const polish=clamp(.61+rise*.29+tone*.37,.63,1);
         p.save();p.clip();
         // Modulate the slab first. Only exposed facets add reflected light.
         p.globalAlpha=polish;p.globalCompositeOperation="overlay";
         p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
-        p.globalAlpha=.51*polish;p.globalCompositeOperation="source-over";
+        p.globalAlpha=.34*polish;p.globalCompositeOperation="source-over";
         p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
         p.restore();
       }
@@ -4242,19 +4242,128 @@ function floorcraftAtlas(){
   const a=art.floorcraft;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-// Relief heights are in panel pixels. Reuse one small work buffer for the
-// whole level. Only the light response survives in the scenery cache.
+// Guide long cuts by the actual motif. Their centre lines describe the
+// route of the tool; only the depth profile is used on the floor.
+function carvingRibs(q,id){
+  if(typeof Path2D==="undefined"||!Path2D.prototype.addPath||(id!==1&&id!==4&&id!==8&&id!==12))return null;
+  const path=new Path2D(),fine=new Path2D();
+  const ellipse=(p,x,y,a,b,angle=0,start=0,end=2*Math.PI)=>{
+    p.moveTo(x+Math.cos(angle)*a*Math.cos(start)-Math.sin(angle)*b*Math.sin(start),
+             y+Math.sin(angle)*a*Math.cos(start)+Math.cos(angle)*b*Math.sin(start));
+    p.ellipse(x,y,a,b,angle,start,end);
+  };
+  if(id===12){
+    // The pinions share a shoulder and taper out individually.
+    path.moveTo(27,210);path.bezierCurveTo(66,146,80,104,139,90);
+    path.bezierCurveTo(196,76,239,65,289,22);
+    path.bezierCurveTo(260,81,203,106,136,116);
+    path.bezierCurveTo(105,120,78,163,61,190);
+    for(let i=0;i<9;i++){
+      const t=i/8,a=.02+1.44*t;
+      const x=98+193*Math.cos(a),y=74+195*Math.sin(a);
+      const bx=157-86*t,by=113+62*t;
+      path.moveTo(bx,by);path.quadraticCurveTo(x-36*t,y+33*(1-t),x,y);
+      path.quadraticCurveTo(x-25*t+2,y+62*(1-t)+5,bx-15,by+10);
+      fine.moveTo(bx+8,by+5);fine.quadraticCurveTo(x-56*t-23,y+26*(1-t),x-13*(1-t),y-11*t+5);
+    }
+    for(let i=0;i<5;i++){
+      const x=68+i*15,y=174-i*11;
+      path.moveTo(x,y);path.quadraticCurveTo(x+4,y+41,x+30-i,y+19-i);
+      path.quadraticCurveTo(x+14,y+13,x+13,y-8);
+    }
+  }else if(id===4){
+    // Broken rose window. Leave one sector open and chip the outer ribs.
+    const x=150,y=151;
+    for(const r of [18,30,102,110,133])ellipse(r===110?fine:path,x,y,r,r,0,.61,5.99);
+    for(let i=1;i<=10;i++){
+      const a=i*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
+      const pt=(r,v)=>[x+r*c-v*s,y+r*s+v*c];
+      path.moveTo(...pt(30,0));path.bezierCurveTo(...pt(64,-13),...pt(79,-31),...pt(101,0));
+      path.bezierCurveTo(...pt(79,31),...pt(64,13),...pt(30,0));
+      ellipse(fine,...pt(79,0),10,8,a);
+      ellipse(path,...pt(120,0),7,13,a);
+      fine.moveTo(...pt(31,9));fine.lineTo(...pt(98,26));
+    }
+  }else if(id===8){
+    // Cut concentric ripples around the lotus without a surrounding disk.
+    for(const [x,y,r] of [[86,189,38],[140,223,25],[219,120,16]]){
+      for(let i=-3;i<=3;i++){
+        const a=i*.47,s=Math.sin(a),c=Math.cos(a),tx=x+s*r,ty=y-c*r;
+        path.moveTo(x,y);
+        path.quadraticCurveTo(x+s*r*.62-c*r*.22,y-c*r*.62-s*r*.22,tx,ty);
+        path.quadraticCurveTo(x+s*r*.62+c*r*.22,y-c*r*.62+s*r*.22,x,y);
+      }
+      ellipse(fine,x,y,r*.91,r*.28,0,-.15,3.35);
+    }
+    for(let j=0;j<5;j++){
+      const r=14+j*13;
+      ellipse(j%2?fine:path,166,134,r,r*.55,-.24,.28+j*.15,4.55-j*.23);
+      ellipse(fine,166,134,r+4,r*.55+4,-.24,4.47,5.97-j*.16);
+    }
+    for(const j of [0,1,2])ellipse(j===1?fine:path,116,182,83+j*13,49+j*8,-.23,-.53,1.10-j*.13);
+  }else{
+    // Peacock crest, folded wing and the eyes in the trailing feathers.
+    path.addPath(new Path2D("M30 190 Q80 164 96 137 Q125 94 177 113 C208 120 214 101 197 80 C175 48 206 19 233 41 L255 53 L230 56 C193 61 256 107 211 154 Q191 177 147 175 Q94 175 52 212 M190 127 C158 99 120 126 94 161 Q169 164 190 127 Z"));
+    fine.addPath(new Path2D("M196 125 Q223 121 207 82 M169 133 Q148 147 116 151 M182 138 Q169 153 145 158"));
+    for(let i=0;i<5;i++){
+      const x=55+36*i,y=228+24*Math.sin(i*.88)-8*i;
+      const bx=111+i*19,by=171-i*2;
+      path.moveTo(bx,by);path.quadraticCurveTo(x-18,y-20,x,y);
+      path.quadraticCurveTo(x+26,y-2,bx+8,by+1);
+      ellipse(fine,x+6,y-12,6,9,.42);
+    }
+    ellipse(path,220,46,3,3);
+    for(const r of [91,99])ellipse(fine,184,93,r,r,0,2.79,4.65);
+  }
+  q.save();q.fillStyle="#000";q.fillRect(0,0,304,304);q.lineCap="round";q.lineJoin="round";
+  for(const [line,size] of [[path,1],[fine,.57]]){
+    for(const [width,tone] of [[8,40],[5.6,94],[3.6,172],[1.8,243]]){
+      q.strokeStyle="rgb("+tone+","+tone+","+tone+")";q.lineWidth=width*size;q.stroke(line);
+    }
+  }
+  q.restore();
+  return q.getImageData(0,0,304,304).data;
+}
+// Cut each motif below the polished plane. Height is measured in panel
+// pixels; zero is intact stone. Reuse the work arrays for all 304px panels.
 let floorHeights;
 function temperPanel(q,w,h,id,sx,sy){
   let pic;
   try{pic=q.getImageData(0,0,w,h)}catch{return false}
   const a=pic.data,size=w*h;
-  const {lum,H}=floorHeights??={lum:new Uint8Array(size),H:new Float32Array(size)};
+  const {lum,H,field,dist}=floorHeights??={lum:new Uint8Array(size),H:new Float32Array(size),
+    field:new Float32Array(size),dist:new Float32Array(size)};
   const wet=id===8||id===9,seal=id===16,metal=id===2||id===11||id===12||seal;
-  const soft=id===10||id===15,depth=wet ? .022 : soft ? .025 : metal ? .037 : .032;
   const round=seal||id===11||id===5||id===1;
-  H.fill(0);
-  for(let i=0,k=0;i<size;i++,k+=4)lum[i]=(a[k]*3+a[k+1]*6+a[k+2])*.1;
+  const threshold=[131,142,94,110,105,171,146,105,89,109,110,119,125,135,139,148,87][id];
+  H.fill(0);field.fill(-95);dist.fill(8);
+  // Recover continuous shapes instead of embossing every bright grain
+  // of the reference. A wider first pass removes isolated specks.
+  for(let i=0,k=0;i<size;i++,k+=4){
+    const r=a[k],g=a[k+1],b=a[k+2];
+    const c=Math.max(r,g,b)-Math.min(r,g,b);
+    lum[i]=Math.min(255,(r*3+g*6+b)*.1+c*(id===1||id===4||id===10 ? .57 : .27));
+  }
+  for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
+    const i=y*w+x;
+    const near=lum[i-1]+lum[i+1]+lum[i-w]+lum[i+w];
+    const diagonals=lum[i-w-1]+lum[i-w+1]+lum[i+w-1]+lum[i+w+1];
+    const far=lum[i-3]+lum[i+3]+lum[i-3*w]+lum[i+3*w];
+    field[i]=(lum[i]*4+near*2+diagonals+far)*.05-threshold;
+  }
+  const ribs=carvingRibs(q,id);
+  if(!ribs){
+    // Subpixel contour distance, then a pair of chamfer sweeps. The cutting
+    // tool has constant width even where the original contrast varies.
+    for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
+      const i=y*w+x,f=field[i];
+      const gx=field[i+1]-field[i-1],gy=field[i+w]-field[i-w];
+      const g2=gx*gx+gy*gy;
+      if(g2>100&&4*f*f<g2*2.25)dist[i]=Math.abs(f)*2/Math.sqrt(g2);
+    }
+    for(let i=w+1;i<size-w-1;i++)dist[i]=Math.min(dist[i],dist[i-1]+1,dist[i-w]+1,dist[i-w-1]+1.414,dist[i-w+1]+1.414);
+    for(let i=size-w-2;i>w;i--)dist[i]=Math.min(dist[i],dist[i+1]+1,dist[i+w]+1,dist[i+w+1]+1.414,dist[i+w-1]+1.414);
+  }
   const chips=new Float32Array(1024);
   let seed=527+id*359;
   for(let i=0;i<chips.length;i++)chips[i]=((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296-.5;
@@ -4262,23 +4371,35 @@ function temperPanel(q,w,h,id,sx,sy){
     const i=x|0,j=y|0,k=i+j*32,u=x-i,v=y-j;
     return (chips[k]*(1-u)+chips[k+1]*u)*(1-v)+(chips[k+32]*(1-u)+chips[k+33]*u)*v;
   }
-  // Shape the stone before lighting it. Eroded islands return to zero
-  // elevation, so their broken edges catch light like the original cuts.
-  for(let y=4;y<h-4;y++)for(let x=4;x<w-4;x++){
-    const i=y*w+x,k=i*4,u=(x-152)/148,v=(y-152)/148;
-    const d=u*u+v*v-(round?0:.54)*u*u*v*v;
+  const depth=seal?2.55:wet?3.6:3.9;
+  for(let y=5;y<h-5;y++)for(let x=5;x<w-5;x++){
+    const i=y*w+x,u=(x-w*.5)/147,v=(y-h*.5)/147;
+    const d=u*u+v*v-(round?0:.59)*u*u*v*v;
     if(d>=1)continue;
-    const near=(lum[i-1]+lum[i+1]+lum[i-w]+lum[i+w])*.25;
-    const mid=(lum[i-2]+lum[i+2]+lum[i-2*w]+lum[i+2*w])*.25;
-    const l=lum[i]*.37+near*.44+mid*.19;
-    const pigment=Math.max(a[k],a[k+1],a[k+2])-Math.min(a[k],a[k+1],a[k+2]);
-    const erosion=wear(x/47+9,y/47+11)+.49*wear(x/11,y/11);
-    const body=clamp((l+pigment*.77-44)/110,0,1);
+    const erosion=wear(x/47+9,y/47+11)+.47*wear(x/11,y/11);
     const edge=clamp((1-d)*6,0,1);
-    const mask=seal?edge:edge*clamp((.69-d)*2.85+erosion*1.45+body*.8,0,1);
-    const z=seal ? Math.max(0,l-42) : l-(wet?69:83)+pigment*.22;
-    const hollow=clamp((mid-l)*.029,0,.85);
-    H[i]=mask*(z*depth-hollow)*clamp(.95+erosion*.43,.57,1);
+    const strength=edge*(seal?1:clamp((.87-d)*2.95+erosion*.91,0,1));
+    const f=field[i],s=f>0?dist[i]:-dist[i];
+    if(ribs){
+      const groove=ribs[4*i]/255;
+      const abrasion=clamp(.52+erosion*.22,.33,.78);
+      const wearDepth=clamp(.28+(threshold+f-lum[i])*.012+(threshold-40-f)*.002,0,.80);
+      H[i]=-strength*(groove*depth*(.68+abrasion*.52)+wearDepth);
+      continue;
+    }
+    // Bevel down from the uncut lip, seat the groove, then leave a
+    // lower island of stone inside it. Width varies with wear, not colour.
+    const wall=clamp((s+2.15+erosion*.52)*.41,0,1);
+    const core=clamp((s-.64)*.32,0,1);
+    const face=clamp(1.32-f*.009,.57,1.36);
+    const channel=wall*(depth*(1-core)+face*core);
+    const cut=clamp((f+threshold-lum[i])*.021,-.62,.74);
+    const tool=clamp(1+erosion*.28,.68,1.12);
+    const detail=clamp((f+threshold-48)*.019,0,1);
+    // Retain continuous shallow modelling between the main grooves.
+    const height=clamp((144-f-threshold)*.023+cut*.68,0,2.75);
+    const weight=seal ? .27 :clamp(.28+dist[i]*.053,.28,.62);
+    H[i]=-strength*Math.max(0,height*(1-weight)+channel*tool*weight+cut*.18*detail);
   }
   const len=Math.hypot(sx,sy),lx=sx/len,ly=sy/len;
   const ray=s=>Math.round(lx*s)-w*Math.round(ly*s);
@@ -4294,20 +4415,18 @@ function temperPanel(q,w,h,id,sx,sy){
     // Sample the horizon towards the window: nearby crests cast a short
     // shadow even onto otherwise perfectly flat patches of paving.
     const horizon=Math.max((H[i+step1]-z)*.67,(H[i+step2]-z)/3,(H[i+step3]-z)/6);
-    const shadow=clamp((horizon-.39)*1.8,0,1);
+    const shadow=clamp((horizon-.53)*1.05,0,1);
     const cavity=clamp((H[i-3]+H[i+3]+H[i-stride]+H[i+stride])*.25-z,0,2);
-    const diffuse=(.52+.854*slope)*inv-.52;
-    const half=(.872+.49*slope)*inv;
-    const spec=clamp((half-.926)*13.5,0,1);
-    const sheen=spec*spec*(metal?78:wet?66:43)*(1-shadow);
-    const response=diffuse*175-shadow*73-31*cavity+z*(seal?7:10)+sheen;
+    const diffuse=(.57+.822*slope)*inv-.57;
+    const half=(.886+.463*slope)*inv;
+    const spec=clamp((half-.922)*12.8,0,1);
+    const sheen=spec*spec*(metal?61:wet?59:42)*(1-shadow);
+    const response=diffuse*198-shadow*70-30*cavity+z*7+sheen;
     if(response<0){
-      a[k]=6;a[k+1]=7;a[k+2]=13;a[k+3]=Math.min(218,-response*1.38);
+      a[k]=5;a[k+1]=6;a[k+2]=10;a[k+3]=Math.min(232,-response*1.52);
     }else{
-      a[k]=wet?169:metal?249:222;
-      a[k+1]=wet?208:metal?207:213;
-      a[k+2]=wet?241:metal?146:197;
-      a[k+3]=Math.min(238,response*1.82);
+      a[k]=seal?250:226;a[k+1]=seal?214:222;a[k+2]=seal?155:214;
+      a[k+3]=Math.min(247,response*2.09);
     }
   }
   q.putImageData(pic,0,0);
@@ -4332,7 +4451,7 @@ function dressSideRoom(p,n,level,atlas){
     if(!tile)return;
     p.save();p.translate(x,y);p.rotate(angle);
     p.scale(Math.sign(w),Math.sign(h));w=Math.abs(w);h=Math.abs(h);
-    p.globalAlpha=opacity;
+    p.globalAlpha=Math.min(1,opacity*1.15);
     p.drawImage(tile,-w/2,-h/2,w,h);
     p.restore();
   };
@@ -4427,12 +4546,12 @@ function paintReliefs(p,atlas,level,map){
     },true);
     p.save();p.translate(n.x,n.y);p.scale(1,.89);
     const opacity=n.form==="landing"?.95:.48;
-    p.globalAlpha=opacity*.63;
+    p.globalAlpha=opacity*.39;
     p.globalCompositeOperation="overlay";p.drawImage(seal,-d/2,-d/2,d,d);
-    p.globalAlpha=opacity*[.5,.42,.5,.46,.36,.48,.47][level];
+    p.globalAlpha=opacity*[.36,.26,.32,.3,.25,.33,.31][level];
     p.globalCompositeOperation="lighter";p.drawImage(seal,-d/2,-d/2,d,d);
     if(carving){
-      p.globalAlpha=.83*opacity;p.globalCompositeOperation="overlay";
+      p.globalAlpha=opacity;p.globalCompositeOperation="overlay";
       p.drawImage(carving,-d/2,-d/2,d,d);
       p.globalAlpha=.42*opacity;p.globalCompositeOperation="source-over";
       p.drawImage(carving,-d/2,-d/2,d,d);
