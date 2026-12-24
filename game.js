@@ -195,7 +195,11 @@ function sfx(name,after=0){
 
 let state="home", W=1120,H=630, scale=1, dpr=1, ox=0, oy=0, last=0, visualTime=0, hudTime=0;
 let fieldLost=false, nextMobileDraw=0, mobileTime=0, slowMobile=false, cadenceFrames=0, lateFrames=0;
-const MOBILE_STEP=1/60, MOBILE_TERRAIN_SCALE=1, MOBILE_DRAW_INTERVAL=1000/60;
+const MOBILE_STEP=1/60, MOBILE_DRAW_INTERVAL=1000/60;
+// Keep the old ceiling on smaller devices. The frame-time monitor can
+// still step down both buffers if a high-density screen cannot keep up.
+const densePhone=typeof navigator!=="undefined"&&navigator.hardwareConcurrency>=6
+  &&(navigator.deviceMemory??6)>=6;
 let relicInventoryReturn="fight";
 let player, stage=0, route="standard", kills=0, cleared=0, elapsed=0, acquired=[], foes=[], shots=[], orbs=[], debris=[], fx=[], floats=[], spawns=[], scene=0, bannerTimer=0, shake=0, hitStop=0, flash=0;
 let floor, chamber, nearby, descent, pincer=null, pulse=null, nextPulse=0, pulseIndex=0;
@@ -334,8 +338,8 @@ function resize(paint=true){
   }else{
     H=ratio<1?820:630;W=clamp(Math.round(H*ratio),480,1350);
   }
-  const budget=slowMobile?320000:850000;
-  const limit=touchUI?Math.min(slowMobile?1:1.6,Math.sqrt(budget/(width*height))):2;
+  const budget=slowMobile?320000:densePhone?1120000:850000;
+  const limit=touchUI?Math.min(slowMobile?1:densePhone?1.9:1.6,Math.sqrt(budget/(width*height))):2;
   dpr=Math.min(limit,devicePixelRatio||1);
   const pixelsWide=Math.max(1,Math.floor(width*dpr)), pixelsHigh=Math.max(1,Math.floor(height*dpr));
   if(canvas.width!==pixelsWide)canvas.width=pixelsWide;
@@ -1888,7 +1892,7 @@ function* paveWorld(p,img,level,area,map){
 }
 // Lay the entire floor in one pass. A stone can span several courses, and
 // adjacent stones share the very same corner and fracture coordinates.
-function* layFlagstones(p,map,level,craft){
+function* layFlagstones(p,map,level,craft,density){
   const dx=[95,82,87,89,99,88,91][level],dy=[75,64,64,67,77,70,68][level];
   const cols=Math.ceil(WORLD_W/dx)+2,rows=Math.ceil(WORLD_H/dy)+2,stride=cols+1;
   let seed=71347+level*3593+map.nodes[1].slot*523;
@@ -1929,18 +1933,12 @@ function* layFlagstones(p,map,level,craft){
     blocks.push(block);
     for(let r=0;r<h;r++)for(let s=0;s<w;s++)grid[k+r*cols+s]=block;
   }
-  // One reusable work surface for all three chambers. Clip the relief to
-  // each slab and move it with its face. Mortar and chips are cut last.
-  const chisel=craft&&scenicPlate("stone-tools",800,600,()=>{});
-  const q=chisel&&chisel.getContext("2d");
+  // Render the relief directly into the final slab clip. A second room
+  // bitmap would filter the thin tool edges again before reaching the map.
   const resume=()=>{p.save();p.lineJoin="round";p.lineCap="round"};
   const corner=k=>p.lineTo(vertices[k].x,vertices[k].y);
   for(const n of [...map.nodes,null]){
-    const relief=q&&n&&!hasSeal(n);
-    if(relief){
-      q.clearRect(0,0,800,600);
-      dressSideRoom(q,n,level,craft);
-    }
+    const relief=craft&&n&&!hasSeal(n)?roomCuts(n,level,craft,density):null;
     resume();
     for(const {a,b,w,h,x,y,tone,rise,visible,room,sign,strength} of blocks){
       if(!visible||(room||null)!==n)continue;
@@ -1956,17 +1954,22 @@ function* layFlagstones(p,map,level,craft){
       for(let s=h;s>0;s--)corner(a+s*stride);
       p.closePath();p.fill();
       if(relief){
-        const l=Math.floor(vertices[a].x-dx*.48),t=Math.floor(vertices[a].y-dy*.48);
-        const cw=Math.ceil((w+1)*dx),ch=Math.ceil((h+1)*dy);
-        // Integral texel offsets preserve the fine chisel ridges on phones.
-        const sx=Math.round(l-n.x+400+(tone-.5)*3.4),sy=Math.round(t-n.y+300+(rise-.5)*4);
         const polish=clamp(.61+rise*.29+tone*.37,.63,1);
         p.save();p.clip();
-        // Modulate the slab first. Only exposed facets add reflected light.
-        p.globalAlpha=polish;p.globalCompositeOperation="overlay";
-        p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
-        p.globalAlpha=.34*polish;p.globalCompositeOperation="source-over";
-        p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
+        p.translate(n.x-Math.round((tone-.5)*3.4*density)/density,n.y-Math.round((rise-.5)*4*density)/density);
+        p.scale(n.flip,1);
+        for(const mark of relief){
+          if(Math.abs((x-n.x)*n.flip-mark.x)>w*dx*.5+dx*.5+mark.rx||
+             Math.abs(y-n.y-mark.y)>h*dy*.5+dy*.5+mark.ry)continue;
+          const {tile,x:cx,y:cy,width,height,angle,opacity}=mark;
+          p.save();p.translate(cx,cy);p.rotate(angle);p.scale(Math.sign(width),Math.sign(height));
+          const tw=Math.abs(width),th=Math.abs(height);
+          p.globalAlpha=opacity*polish;p.globalCompositeOperation="overlay";
+          p.drawImage(tile,-tw/2,-th/2,tw,th);
+          p.globalAlpha=.27*opacity*polish;p.globalCompositeOperation="source-over";
+          p.drawImage(tile,-tw/2,-th/2,tw,th);
+          p.restore();
+        }
         p.restore();
       }
     }
@@ -2106,7 +2109,7 @@ function reliefAtlas(){
   const a=art.reliquary;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-let reliefLevel=-1;
+let reliefLevel=-1,reliefDensity=0;
 function hasSeal(n){return n.form==="landing"||n.form==="nave"}
 // The atlas supplies relief information for the stonework.
 function floorcraftAtlas(){
@@ -2115,7 +2118,7 @@ function floorcraftAtlas(){
 }
 // Guide long cuts by the actual motif. Their centre lines describe the
 // route of the tool; only the depth profile is used on the floor.
-function carvingRibs(q,id){
+function carvingRibs(q,id,w,h){
   if(typeof Path2D==="undefined"||!Path2D.prototype.addPath||(id!==1&&id!==4&&id!==8&&id!==12))return null;
   const path=new Path2D(),fine=new Path2D();
   const ellipse=(p,x,y,a,b,angle=0,start=0,end=2*Math.PI)=>{
@@ -2186,28 +2189,32 @@ function carvingRibs(q,id){
     ellipse(path,220,46,3,3);
     for(const r of [91,99])ellipse(fine,184,93,r,r,0,2.79,4.65);
   }
-  q.save();q.fillStyle="#000";q.fillRect(0,0,304,304);q.lineCap="round";q.lineJoin="round";
+  q.save();q.scale(w/304,h/304);q.fillStyle="#000";q.fillRect(0,0,304,304);q.lineCap="round";q.lineJoin="round";
   for(const [line,size] of [[path,1],[fine,.57]]){
-    for(const [width,tone] of [[8,40],[5.6,94],[3.6,172],[1.8,243]]){
+    for(const [width,tone] of [[6.4,18],[5.1,63],[3.8,111],[2.45,176],[1.08,251]]){
       q.strokeStyle="rgb("+tone+","+tone+","+tone+")";q.lineWidth=width*size;q.stroke(line);
     }
   }
   q.restore();
-  return q.getImageData(0,0,304,304).data;
+  return q.getImageData(0,0,w,h).data;
 }
 // Cut each motif below the polished plane. Height is measured in panel
-// pixels; zero is intact stone. Reuse the work arrays for all 304px panels.
+// pixels; zero is intact stone. Scratch arrays are shared across panels.
 let floorHeights;
 function temperPanel(q,w,h,id,sx,sy){
   let pic;
   try{pic=q.getImageData(0,0,w,h)}catch{return false}
   const a=pic.data,size=w*h;
-  const {lum,H,field,dist}=floorHeights??={lum:new Uint8Array(size),H:new Float32Array(size),
-    field:new Float32Array(size),dist:new Float32Array(size)};
+  const res=w/304;
+  if(!floorHeights||floorHeights.lum.length<size){
+    floorHeights={lum:new Uint8Array(size),H:new Float32Array(size),
+      field:new Float32Array(size),dist:new Float32Array(size)};
+  }
+  const {lum,H,field,dist}=floorHeights;
   const wet=id===8||id===9,seal=id===16,metal=id===2||id===11||id===12||seal;
   const round=seal||id===11||id===5||id===1;
   const threshold=[131,142,94,110,105,171,146,105,89,109,110,119,125,135,139,148,87][id];
-  H.fill(0);field.fill(-95);dist.fill(8);
+  H.fill(0,0,size);field.fill(-95,0,size);dist.fill(8*res,0,size);
   // Recover continuous shapes instead of embossing every bright grain
   // of the reference. A wider first pass removes isolated specks.
   for(let i=0,k=0;i<size;i++,k+=4){
@@ -2222,7 +2229,7 @@ function temperPanel(q,w,h,id,sx,sy){
     const far=lum[i-3]+lum[i+3]+lum[i-3*w]+lum[i+3*w];
     field[i]=(lum[i]*4+near*2+diagonals+far)*.05-threshold;
   }
-  const ribs=carvingRibs(q,id);
+  const ribs=carvingRibs(q,id,w,h);
   if(!ribs){
     // Subpixel contour distance, then a pair of chamfer sweeps. The cutting
     // tool has constant width even where the original contrast varies.
@@ -2244,18 +2251,26 @@ function temperPanel(q,w,h,id,sx,sy){
   }
   const depth=seal?2.55:wet?3.6:3.9;
   for(let y=5;y<h-5;y++)for(let x=5;x<w-5;x++){
-    const i=y*w+x,u=(x-w*.5)/147,v=(y-h*.5)/147;
+    const i=y*w+x;
+    // Outside a traced groove leave exactly the original slab. This also
+    // skips the weathering calculation for most high-density samples.
+    if(ribs&&!ribs[4*i])continue;
+    const u=(x-w*.5)/(147*res),v=(y-h*.5)/(147*res);
     const d=u*u+v*v-(round?0:.59)*u*u*v*v;
     if(d>=1)continue;
-    const erosion=wear(x/47+9,y/47+11)+.47*wear(x/11,y/11);
+    const erosion=wear(x/(47*res)+9,y/(47*res)+11)+.47*wear(x/(11*res),y/(11*res));
     const edge=clamp((1-d)*6,0,1);
     const strength=edge*(seal?1:clamp((.87-d)*2.95+erosion*.91,0,1));
-    const f=field[i],s=f>0?dist[i]:-dist[i];
+    const f=field[i],s=(f>0?dist[i]:-dist[i])/res;
     if(ribs){
       const groove=ribs[4*i]/255;
       const abrasion=clamp(.52+erosion*.22,.33,.78);
-      const wearDepth=clamp(.28+(threshold+f-lum[i])*.012+(threshold-40-f)*.002,0,.80);
-      H[i]=-strength*(groove*depth*(.68+abrasion*.52)+wearDepth);
+      // The shoulders of a cut catch the light. Break the two lips
+      // irregularly, leaving the original slab untouched between strokes.
+      const lip=4*groove*(1-groove);
+      const chip=clamp((lum[i]-threshold-f)*.013,-.36,.36);
+      const nick=clamp((chips[(i+17*y)&1023]-.32)*2,0,.35);
+      H[i]=-strength*Math.max(0,groove*depth*(.68+abrasion*.52)+lip*(chip+nick))*res;
       continue;
     }
     // Bevel down from the uncut lip, seat the groove, then leave a
@@ -2269,30 +2284,31 @@ function temperPanel(q,w,h,id,sx,sy){
     const detail=clamp((f+threshold-48)*.019,0,1);
     // Retain continuous shallow modelling between the main grooves.
     const height=clamp((144-f-threshold)*.023+cut*.68,0,2.75);
-    const weight=seal ? .27 :clamp(.28+dist[i]*.053,.28,.62);
-    H[i]=-strength*Math.max(0,height*(1-weight)+channel*tool*weight+cut*.18*detail);
+    const weight=seal ? .27 :clamp(.28+dist[i]*.053/res,.28,.62);
+    H[i]=-strength*Math.max(0,height*(1-weight)+channel*tool*weight+cut*.18*detail)*res;
   }
   const len=Math.hypot(sx,sy),lx=sx/len,ly=sy/len;
   const ray=s=>Math.round(lx*s)-w*Math.round(ly*s);
-  const step1=ray(1.5),step2=ray(3),step3=ray(6);
+  const step1=ray(1.5),step2=ray(3),step3=ray(6*res),border=Math.ceil(6*res);
   const stride=w*3;
   a.fill(0);
-  for(let y=6;y<h-6;y++)for(let x=6;x<w-6;x++){
+  for(let y=border;y<h-border;y++)for(let x=border;x<w-border;x++){
     const i=y*w+x,k=i*4,z=H[i];
-    if(!z&&!H[i+step1]&&!H[i+step2]&&!H[i+step3])continue;
+    if(!z&&!H[i+step1]&&!H[i+step2]&&!H[i+step3]&&!H[i-1]&&!H[i+1]&&!H[i-w]&&!H[i+w])continue;
     const nx=(H[i-1]-H[i+1])*.4+(H[i-3]-H[i+3])*.033;
     const ny=(H[i+w]-H[i-w])*.4+(H[i+stride]-H[i-stride])*.033;
     const inv=1/Math.sqrt(1+nx*nx+ny*ny),slope=nx*lx+ny*ly;
     // Sample the horizon towards the window: nearby crests cast a short
     // shadow even onto otherwise perfectly flat patches of paving.
-    const horizon=Math.max((H[i+step1]-z)*.67,(H[i+step2]-z)/3,(H[i+step3]-z)/6);
+    const horizon=Math.max((H[i+step1]-z)*.67,(H[i+step2]-z)/3,(H[i+step3]-z)/(6*res));
     const shadow=clamp((horizon-.53)*1.05,0,1);
     const cavity=clamp((H[i-3]+H[i+3]+H[i-stride]+H[i+stride])*.25-z,0,2);
     const diffuse=(.57+.822*slope)*inv-.57;
     const half=(.886+.463*slope)*inv;
     const spec=clamp((half-.922)*12.8,0,1);
-    const sheen=spec*spec*(metal?61:wet?59:42)*(1-shadow);
-    const response=diffuse*198-shadow*70-30*cavity+z*7+sheen;
+    const sheen=spec*spec*(metal?73:wet?67:58)*(1-shadow);
+    const rim=ribs&&z>-.8*res?Math.max(0,slope)*(1-shadow)*32:0;
+    const response=diffuse*198-shadow*70-30*cavity+z*7+sheen+rim;
     if(response<0){
       a[k]=5;a[k+1]=6;a[k+2]=10;a[k+3]=Math.min(232,-response*1.52);
     }else{
@@ -2303,28 +2319,24 @@ function temperPanel(q,w,h,id,sx,sy){
   q.putImageData(pic,0,0);
   return true;
 }
-function floorPanel(atlas,id,sx,sy){
-  // Quantize light direction so mirrored carvings still face the window.
+function floorPanel(atlas,id,sx,sy,side){
   const x=Math.round(sx*2),y=Math.round(sy*2);
-  return scenicPlate("floor-panel-"+id+"-"+x+"-"+y,304,304,(q,w,h)=>{
+  return scenicPlate("floor-panel-"+id+"-"+x+"-"+y+"-"+side,side,side,(q,w,h)=>{
     const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
     q.drawImage(atlas,u,v,303,303,0,0,w,h);
     if(!temperPanel(q,w,h,id,x*.5,y*.5))q.clearRect(0,0,w,h);
   },true);
 }
-function dressSideRoom(p,n,level,atlas){
-  p.save();p.translate(400,300);p.scale(n.flip,1);
-  // The slots come from the saved maze. A second visit keeps the same design.
-  const turn=level%2,shift=(n.slot+level)%3-1;
-  const lay=(id,x,y,w,h,angle,opacity)=>{
-    const ca=Math.cos(angle),sa=Math.sin(angle);
-    const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(w),(ca+sa)*Math.sign(h));
-    if(!tile)return;
-    p.save();p.translate(x,y);p.rotate(angle);
-    p.scale(Math.sign(w),Math.sign(h));w=Math.abs(w);h=Math.abs(h);
-    p.globalAlpha=Math.min(1,opacity*1.15);
-    p.drawImage(tile,-w/2,-h/2,w,h);
-    p.restore();
+function roomCuts(n,level,atlas,density){
+  const cuts=[],turn=level%2,shift=(n.slot+level)%3-1;
+  const lay=(id,x,y,width,height,angle,opacity)=>{
+    const ca=Math.cos(angle),sa=Math.sin(angle),w=Math.abs(width),h=Math.abs(height);
+    const vector=id===1||id===4||id===8||id===12;
+    const cap=touchUI?(slowMobile||terrainReduced?304:vector?608:448):vector?768:544;
+    const side=clamp(8*Math.ceil(Math.max(w,h)*density/8),304,cap);
+    const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(width),(ca+sa)*Math.sign(height),side);
+    if(tile)cuts.push({tile,x,y,width,height,angle,opacity:Math.min(1,opacity*1.16),
+      rx:(Math.abs(ca)*w+Math.abs(sa)*h)*.5,ry:(Math.abs(sa)*w+Math.abs(ca)*h)*.5});
   };
   switch(n.form){
     case "cloister":
@@ -2388,11 +2400,11 @@ function dressSideRoom(p,n,level,atlas){
       lay(2,3*TILE,0,338,552,0,.84);
       break;
   }
-  p.restore();
+  return cuts;
 }
-function paintReliefs(p,atlas,level,map){
-  if(reliefLevel!==level){
-    scenicPlates.delete("seal");reliefLevel=level;
+function paintReliefs(p,atlas,level,map,density){
+  if(reliefLevel!==level||reliefDensity!==density){
+    scenicPlates.delete("seal");reliefLevel=level;reliefDensity=density;
     for(const k of scenicPlates.keys())if(k.startsWith("floor-panel-")||k.startsWith("seal-cut-"))scenicPlates.delete(k);
   }
   // Transfer the highlights into the paving itself. The dark values and
@@ -2410,7 +2422,8 @@ function paintReliefs(p,atlas,level,map){
   if(!seal)return false;
   for(const n of map.nodes)if(hasSeal(n)){
     const d=n.form==="landing"?413:452;
-    const carving=scenicPlate("seal-cut-"+n.flip,304,304,(q,w,h)=>{
+    const side=clamp(8*Math.ceil(452*density/8),304,touchUI?432:528);
+    const carving=scenicPlate("seal-cut-"+n.flip,side,side,(q,w,h)=>{
       const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
       q.drawImage(atlas,u,v,414,414,0,0,w,h);
       if(!temperPanel(q,w,h,16,n.flip,1))q.clearRect(0,0,w,h);
@@ -2778,7 +2791,8 @@ function terrainBounds(map,stone){
 }
 function terrainDensity(){
   if(!masonryAtlas()||terrainReduced)return touchUI?.5:1;
-  return touchUI?MOBILE_TERRAIN_SCALE:1.5;
+  if(touchUI)return densePhone&&!slowMobile&&scale*dpr>1.1 ? 1.25 : 1;
+  return scale*dpr>1.55 ? 1.7 : 1.5;
 }
 function* paintMaze(map,level,img,density,stone,relief,craft){
   const area=terrainBounds(map,stone);
@@ -2793,8 +2807,8 @@ function* paintMaze(map,level,img,density,stone,relief,craft){
   if(stone&&material)yield* paveWorld(pen,material,level,area,map);
   else paintLandscape(pen,map,level,img);
   yield;
-  const sculpted=relief&&paintReliefs(pen,relief,level,map);
-  if(stone&&material)yield* layFlagstones(pen,map,level,sculpted?craft:null);
+  const sculpted=relief&&paintReliefs(pen,relief,level,map,density);
+  if(stone&&material)yield* layFlagstones(pen,map,level,sculpted?craft:null,density);
   const banks=landscapeBanks(map);
   if(material&&stone)polishStone(pen,area,level);
   yield;
