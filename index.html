@@ -4134,195 +4134,159 @@ function paintReliefs(p,atlas,level,map){
   return true;
 }
 
-// The rooms sit above one clock tower shaft. Courses use the room lattice in
-// world units. No horizon, floor-dependent tint, camera scale or parallax.
-const vaultSpan=17*TILE/2,vaultRise=14*TILE;
-function lowerArcade(p,w,h){
+// Everything below the parapet uses the same XY plane and scale as the
+// room. A shallow offset on each riser is the only visible vertical face.
+function sunkenPaving(p,w,h){
   const a=masonryAtlas();
-  p.fillStyle="#100f16";p.fillRect(0,0,w,h);
-  // A recessed storey behind the load-bearing arch. The upper and lower
-  // galleries share the same sill, with their own pools of lamplight.
-  for(const y of [0,364]){
-    for(let i=0;i<4;i++){
-      const x=i*w/4;
-      p.drawImage(a,665+i%3*183,7,183,602,x,y,w/4+1,364);
-    }
-    const depth=p.createLinearGradient(0,y,0,y+364);
-    depth.addColorStop(0,"#06050bfc");depth.addColorStop(.43,"#15152490");
-    depth.addColorStop(.85,"#251f2a93");depth.addColorStop(1,"#100e18da");
-    p.fillStyle=depth;p.fillRect(0,y,w,364);
-    for(const i of y?[1,3]:[0,2]){
-      const x=(i+.58)*w/4,cy=y+273;
-      const flare=p.createRadialGradient(x,cy,2,x,cy,108);
-      flare.addColorStop(0,"#ffd48fac");flare.addColorStop(.09,"#fa923750");
-      flare.addColorStop(.37,"#df7c3424");flare.addColorStop(1,"#bd502500");
-      p.fillStyle=flare;p.fillRect(x-108,cy-108,216,216);
-      for(const j of [-1,0,1]){
-        p.fillStyle=j?"#ce763f":"#ffd796";p.fillRect(x+4*j-1,cy-7+Math.abs(j)*3,2,9-Math.abs(j)*3);
-      }
-    }
-    // The underside of the gallery recedes behind its projecting lip.
-    p.drawImage(a,633,1110,612,134,0,y+320,w,44);
-    p.drawImage(a,645,866,588,97,0,y+312,w,16);
-    p.fillStyle="#100f19a4";p.fillRect(0,y+312,w,52);
-    const sill=p.createLinearGradient(0,y+326,0,y+364);
-    sill.addColorStop(0,"#0d0910ae");sill.addColorStop(.29,"#00000000");sill.addColorStop(1,"#08070df8");
-    p.fillStyle=sill;p.fillRect(0,y+326,w,38);
+  p.drawImage(a,2,1,622,624,0,0,w,h);
+  p.fillStyle="#100f1bcc";p.fillRect(0,0,w,h);
+  // Recessed bronze courses follow the grid of rooms across the whole map.
+  for(const y of [1,h-1]){
+    p.fillStyle="#090812";p.fillRect(0,y-3,w,6);
+    p.fillStyle="#68503680";p.fillRect(0,y,w,1);
   }
-  const air=scenicPlate("vault-air",442,728,vaultAir);
-  if(air){
-    p.save();p.globalCompositeOperation="screen";p.drawImage(air,0,0,w,h);p.restore();
-  }
-  const shade=p.createRadialGradient(w/2,339,80,w/2,339,315);
-  shade.addColorStop(0,"#100e1800");shade.addColorStop(.6,"#0b0a1645");shade.addColorStop(1,"#070610e6");
-  p.fillStyle=shade;p.fillRect(0,0,w,h);
-  // Build both jambs and the pointed archivolt around an open core.
-  p.save();p.translate(w/2,0);
-  const arch=()=>{
-    p.beginPath();p.moveTo(-182,h);p.lineTo(-182,308);
-    p.bezierCurveTo(-182,171,-85,91,0,50);
-    p.bezierCurveTo(85,91,182,171,182,308);p.lineTo(182,h);
+  const light=p.createRadialGradient(w*.48,h*.54,5,w*.48,h*.54,w*.58);
+  light.addColorStop(0,"#6b524030");light.addColorStop(1,"#11132300");
+  p.fillStyle=light;p.fillRect(0,0,w,h);
+}
+// A stone stair winds down around the furnace. Treads taper and darken
+// below the landing. The centre is open rather than a face-on clock dial.
+function stairWell(p,w,h){
+  const a=masonryAtlas();
+  p.translate(w/2,h/2);p.scale(w/320,h/320);
+  const ring=(r,width,ink)=>{
+    p.lineWidth=width;p.strokeStyle=ink;p.beginPath();p.arc(0,0,r,0,TAU);p.stroke();
   };
-  arch();
-  for(const [thick,col] of [[98,"#06050b61"],[73,"#08081190"],[51,"#080711e5"]]){
-    p.strokeStyle=col;p.lineWidth=thick;p.stroke();
+  const wedge=(inner,outer,t0,t1,fill,edge)=>{
+    p.beginPath();p.arc(0,0,outer,t0,t1);p.arc(0,0,inner,t1,t0,true);p.closePath();
+    p.fillStyle=fill;p.fill();
+    if(edge){p.lineWidth=1;p.strokeStyle=edge;p.stroke()}
+  };
+  const shadow=p.createRadialGradient(0,5,96,0,5,154);
+  shadow.addColorStop(0,"#050411");shadow.addColorStop(.69,"#070611c9");shadow.addColorStop(1,"#07061100");
+  p.fillStyle=shadow;p.fillRect(-160,-160,320,320);
+  const pit=p.createRadialGradient(3,6,0,0,0,122);
+  for(const [r,c] of [[0,"#22111a"],[.28,"#611f11"],[.39,"#c44c1e"],[.48,"#632119"],[.71,"#1b1119"],[1,"#090710"]])pit.addColorStop(r,c);
+  p.fillStyle=pit;p.beginPath();p.arc(0,0,121,0,TAU);p.fill();
+  for(let i=0;i<4;i++)ring(14+i*9,3,"#190d13b0");
+  // Slotted iron grate over the fire, below the last step.
+  p.save();p.beginPath();p.arc(0,0,53,0,TAU);p.clip();
+  for(let k=-5;k<=5;k++){
+    p.fillStyle="#210e16";p.fillRect(k*10-2,-54,4,108);
+    p.fillStyle="#fc8b3e8c";p.fillRect(k*10-2,-54,1,108);
   }
-  p.save();arch();p.lineTo(w/2,h);p.lineTo(w/2,0);p.lineTo(-w/2,0);p.lineTo(-w/2,h);p.closePath();p.clip();
-  for(let i=0;i<3;i++)p.drawImage(a,1,4,622,610,-w/2,i*248,w,249);
-  p.fillStyle="#0e0b16a3";p.fillRect(-w/2,0,w,h);p.restore();
-  arch();
-  for(const [thick,col] of [[40,"#090810"],[36,"#494047"],[33,"#191720"],[23,"#373038"],[20,"#231e26"],[13,"#100e16"],[4,"#504143"]]){
-    p.strokeStyle=col;p.lineWidth=thick;p.stroke();
-  }
-  p.setLineDash([2,25]);p.strokeStyle="#0a080dbe";p.lineWidth=36;p.stroke();p.setLineDash([]);
-  for(const side of [-1,1]){
-    p.save();p.scale(side,1);
-    p.drawImage(a,818,9,61,582,167,270,54,h-270);
-    p.drawImage(a,814,92,70,96,156,265,65,73);
-    p.fillStyle="#0e0d187d";p.fillRect(156,265,65,h-265);
-    p.restore();
-  }
-  p.drawImage(a,823,95,54,88,-21,16,42,65);
+  p.fillStyle="#160d14";for(const v of [-25,21])p.fillRect(-56,v,112,5);
   p.restore();
+  const start=PI*.79,step=TAU/32;
+  // Coarse cut blocks at the lip and recessed brass nosings.
+  for(let i=0;i<32;i++){
+    const t=start+i*step,s=t+step;
+    const v=Math.round(59+10*Math.cos(t+2.1)+7*Math.sin(i*4.3));
+    wedge(111,132,t,s,"rgb("+v+","+(v-3)+","+(v-2)+")","#0c0b0f");
+    wedge(126,130,t+.005,s-.005,"#e0ba7d22");
+    wedge(110,113,t,s,"#16121a");
+  }
+  // Draw the bottom of the flight first so the landing overlaps it.
+  for(let i=35;i>=0;i--){
+    const t=start+i*step,s=t+step,depth=i/35;
+    const r=49+depth*16,outer=110-depth*5;
+    const v=Math.round(105-depth*89+8*Math.sin(i*4.9)+6*Math.cos(t));
+    wedge(r,outer,t,s+.004,"rgb("+v+","+(v-5)+","+(v-3)+")","#0b0811");
+    wedge(r,outer,t,t+.025,"#090811ac");
+    wedge(r+1,outer-1,s-.023,s-.006,"rgba(255,219,173,"+(.4-depth*.33)+")");
+    wedge(r,r+3,t,s,"#cd843f75");
+    wedge(outer-7,outer,t,s,"#0d091343");
+  }
+  p.save();p.beginPath();p.arc(0,0,132,0,TAU);p.clip();
+  p.globalCompositeOperation="overlay";p.globalAlpha=.68;
+  p.drawImage(a,2,1,622,624,-135,-135,270,270);p.restore();
+  // A half landing casts a deep crescent shadow over the lower turn.
+  for(let k=0;k<9;k++)wedge(47,111,start-.41-k*.081,start-.34-k*.081,"rgba(3,2,10,"+(.76-.076*k)+")");
+  wedge(47,112,start-.37,start+.006,"#5b4a40","#15101b");
+  wedge(49,109,start-.34,start-.04,"#2b2226","#a08155");
+  wedge(51,106,start-.32,start-.06,"#17151c");
+  for(let j=0;j<9;j++)wedge(53+j*6,55+j*6,start-.31,start-.07,"#775339");
+  // The inner banister follows the changing radius of the flight.
+  for(let i=0;i<28;i++){
+    const r=49+i*.47,t=start+i*step;
+    wedge(r,r+3.6,t,t+step+.003,"#120f16");
+    wedge(r,r+1.3,t,t+step+.003,"#b37c42");
+    if(i%4===0){
+      p.save();p.rotate(t);p.fillStyle="#1d1112";p.fillRect(r-2,-3,8,8);
+      p.fillStyle="#c99152";p.fillRect(r-2,-3,7,2);p.restore();
+    }
+  }
+  ring(111,2,"#0e0811");ring(114,1,"#ba9264ad");ring(132,2,"#0c0a11");
+  ring(129,1,"#e6c99053");ring(55,4,"#291618");ring(54,1.5,"#e78d46");
+  for(let i=0;i<8;i++){
+    p.save();p.rotate(i*PI/4);
+    p.fillStyle="#150f15";p.fillRect(110,-5,24,12);
+    p.fillStyle="#664835";p.fillRect(110,-6,23,9);
+    p.fillStyle="#c89a62";p.fillRect(111,-6,21,1);
+    p.fillStyle="#25171b";p.fillRect(119,-4,5,5);
+    p.fillStyle="#d1a777";p.fillRect(119,-4,3,1);p.restore();
+  }
+  const fire=p.createRadialGradient(-8,6,6,0,0,111);
+  fire.addColorStop(0,"#ff922633");fire.addColorStop(.4,"#ff622852");fire.addColorStop(.66,"#b84f263d");fire.addColorStop(1,"#b8522200");
+  p.fillStyle=fire;p.fillRect(-115,-115,230,230);
+  const rim=p.createLinearGradient(0,-128,0,128);
+  rim.addColorStop(0,"#0907159e");rim.addColorStop(.5,"#0c081600");rim.addColorStop(1,"#0f0d1975");
+  p.fillStyle=rim;p.beginPath();p.arc(0,0,132,0,TAU);p.fill();
+}
+// A wide straight flight connects the paving levels beyond each room.
+// Corresponding treads get narrower and darker as they descend.
+function terraceSteps(p,w,h){
+  const a=masonryAtlas();
+  p.fillStyle="#0c0a12";p.fillRect(0,0,w,h);
+  for(let j=0;j<10;j++){
+    const y=6+j*20;
+    for(let i=0;i<3;i++){
+      p.drawImage(a,7+(i*149+j*57)%380,8+((j*71+i*31)%538),224,48,17+i*106,y,105,16);
+    }
+    p.fillStyle="#0b0b18ad";p.fillRect(16,y,w-32,20);
+    p.fillStyle="#cdb3866b";p.fillRect(17,y,w-34,1.4);
+    p.fillStyle="#030208cc";p.fillRect(17,y+16,w-34,4);
+  }
+  for(const x of [0,w-17]){
+    p.drawImage(a,60,10,40,567,x,0,17,h);
+    p.fillStyle="#180f177a";p.fillRect(x,0,17,h);
+    p.fillStyle="#c7995391";p.fillRect(x+8,0,1,h);
+  }
+  for(const x of [10,w-10]){
+    for(const y of [29,h-30]){
+      glow(x,y,84,"#ff88245f",p);
+      p.fillStyle="#120f16";p.fillRect(x-6,y-10,12,20);
+      p.fillStyle="#ffb44e";p.fillRect(x-2,y-6,4,12);
+    }
+  }
   const fall=p.createLinearGradient(0,0,0,h);
-  fall.addColorStop(0,"#09080ffb");fall.addColorStop(.16,"#100c162d");fall.addColorStop(.57,"#19162518");
-  fall.addColorStop(.8,"#100f19a2");fall.addColorStop(1,"#09080ffb");
+  fall.addColorStop(0,"#0c0a12e4");fall.addColorStop(.37,"#09081448");
+  fall.addColorStop(.81,"#0b09140a");fall.addColorStop(1,"#100e186b");
   p.fillStyle=fall;p.fillRect(0,0,w,h);
 }
-function windingFrame(p,w,h){
-  const a=masonryAtlas(),cx=w/2;
-  // A recessed light behind the mechanism picks out the tooth profiles.
-  const burn=p.createRadialGradient(cx+27,335,8,cx+27,335,168);
-  burn.addColorStop(0,"#fcb75363");burn.addColorStop(.36,"#c5793b4b");burn.addColorStop(1,"#bb633500");
-  p.fillStyle=burn;p.fillRect(0,164,w,345);
-  // A fixed vertical bearing and paired iron hoist chains.
-  for(let i=0;i<2;i++)p.drawImage(a,818,12,61,579,cx-27,i*h/2,54,h/2+1);
-  p.fillStyle="#110c15b4";p.fillRect(cx-27,0,54,h);
-  for(const y of [0,h/2]){
-    p.drawImage(a,817,103,62,87,cx-33,y,66,66);
-    p.fillStyle="#110c158a";p.fillRect(cx-33,y,66,66);
-  }
-  for(const x of [cx-116,cx+116]){
-    p.fillStyle="#06050b";p.fillRect(x-3,0,6,h);
-    for(let y=0;y<h;y+=14){
-      p.beginPath();p.ellipse(x,y+7,3.8,6.4,0,0,TAU);
-      p.strokeStyle="#08060c";p.lineWidth=4;p.stroke();
-      p.strokeStyle="#44343a";p.lineWidth=1.7;p.stroke();
-      p.fillStyle="#917052";p.fillRect(x-4,y+4,1,4);
-      p.fillStyle="#100c14";p.fillRect(x-1,y+10,3,8);
-    }
-  }
-}
-function bronzeBearing(p,w,h){
-  p.translate(w/2,h/2);
-  const steel=p.createLinearGradient(-19,-29,14,27);
-  ["#4d3525","#d1a06a","#5e4131","#332328","#8b6446","#2a1c1d"].forEach((c,i)=>steel.addColorStop(i/5,c));
-  const disk=(r,style)=>{
-    p.beginPath();p.arc(0,0,r,0,TAU);p.fillStyle=style;p.fill();
-  };
-  disk(27,"#0c0910");disk(24,steel);disk(22,"#160e11");disk(20,steel);disk(13,"#1e1517");
-  for(let i=0;i<8;i++){
-    p.rotate(PI/4);p.fillStyle="#160f13";p.fillRect(15,-2,4,4);
-    p.fillStyle="#b08c60";p.fillRect(15,-2,3,1);
-  }
-  p.beginPath();
-  for(let i=0;i<6;i++)p.lineTo(Math.cos(i*PI/3)*11,Math.sin(i*PI/3)*11);
-  p.closePath();p.fillStyle=steel;p.fill();disk(5,"#291d1a");
-}
-// The bell hangs from a cantilever on the outside wall only. The
-// entire 110 x 220 swing envelope stays clear of the projecting piers.
-const hoistPlans=new WeakMap();
-function hoists(map){
-  let plan=hoistPlans.get(map);
+// The extreme left and right walls in each row have room for full
+// spiral wells. Narrow gaps between rooms only get straight flights.
+const terracePlans=new WeakMap();
+function terracePlan(map){
+  let plan=terracePlans.get(map);
   if(plan)return plan;
   plan=[];
   for(const n of map.nodes){
-    if(map.nodes.some(b=>b.ty===n.ty&&b.left<n.left))continue;
-    const x=n.left*TILE-166,y=n.y-169;
-    // Account for the sill, neighbouring balconies and the full travel
-    // of the clapper, including on maps with a wider nave.
-    let clear=true;
-    for(let j=Math.max(0,Math.floor((y-271)/TILE));j<=Math.min(MAZE_ROWS-1,Math.floor((y+220+178)/TILE))&&clear;j++){
-      for(let i=Math.max(0,Math.floor((x-158)/TILE));i<=Math.floor((x+158)/TILE);i++){
-        const k=tileIndex(i,j);
-        if(map.cells[k]||map.features[k]===1||map.features[k]===2){clear=false;break}
+    for(const side of [-1,1]){
+      const edge=(side<0?n.left:n.right)*TILE;
+      const neighbour=map.nodes.find(m=>m.ty===n.ty&&Math.sign(m.x-n.x)===side);
+      if(!neighbour){
+        plan.push({x:edge+side*182,y:n.y+side*(31+Math.abs(n.ty%3)*26),side,well:true});
+      }else if(side===1){
+        const l=Math.min(edge,neighbour.left*TILE),r=Math.max(edge,neighbour.left*TILE);
+        if(r-l>=164)plan.push({x:(l+r)/2,y:n.y-197,side,well:false,depth:r-l-76});
       }
     }
-    if(clear)plan.push({x,y});
+    if(!map.nodes.some(m=>m.tx===n.tx&&m.ty>n.ty)){
+      plan.push({x:n.x+110*n.flip,y:n.bottom*TILE+114,side:0,well:false});
+    }
   }
-  hoistPlans.set(map,plan);return plan;
-}
-function bellBracket(p,w,h){
-  const a=masonryAtlas();
-  p.save();p.translate(41,17);p.rotate(.53);
-  p.drawImage(a,635,862,598,100,0,0,152,14);
-  p.fillStyle="#0f0b19a6";p.fillRect(0,0,152,14);p.restore();
-  p.drawImage(a,633,866,613,108,0,0,188,28);
-  p.fillStyle="#160e1e77";p.fillRect(0,0,188,28);
-  p.fillStyle="#e6b57286";p.fillRect(0,27,188,1.6);
-  p.drawImage(a,819,97,61,92,8,1,30,42);
-  p.fillStyle="#0d0a12";p.beginPath();p.arc(23,34,6,0,TAU);p.fill();
-  p.strokeStyle="#ae7946";p.lineWidth=1.4;p.stroke();
-}
-function drawSuspendedBells(t){
-  for(const {x,y} of hoists(floor)){
-    if(!inView(x,y+91,250))continue;
-    const bell=towerBellPlate(),arm=scenicPlate("bell-arm",188,117,bellBracket);
-    if(!bell||!arm)continue;
-    ctx.save();ctx.translate(x,y);
-    // Open air behind the lip and clapper. No central bearing.
-    glow(0,162,144,"#f58c385e");
-    ctx.drawImage(arm,-23,-34);
-    ctx.rotate(.032*Math.sin(1.13*t+y*.017));
-    ctx.drawImage(bell,-52,0,104,208);
-    ctx.restore();
-  }
-}
-// Two light sources in the same room section: silver top light behind
-// the arch, and reflected furnace light coming from below the grating.
-function vaultAir(p,w,h){
-  const bloom=(x,y,r,c0,c1)=>{
-    const g=p.createRadialGradient(x,y,1,x,y,r);
-    g.addColorStop(0,c0);g.addColorStop(.42,c1);g.addColorStop(1,c1.slice(0,7)+"00");
-    p.fillStyle=g;p.fillRect(0,0,w,h);
-  };
-  bloom(216,186,202,"#8cbbc4c2","#56859e75");
-  bloom(222,496,214,"#ffc988cb","#ec703b8d");
-  p.save();p.translate(195,54);p.transform(1,0,-.27,1,0,0);
-  for(const [x,half,alpha] of [[0,56,.44],[75,32,.32],[120,6,.46],[28,7,.34],[-50,13,.35]]){
-    const beam=p.createLinearGradient(x-half,0,x+half,0);
-    beam.addColorStop(0,"#a6d4ed00");beam.addColorStop(.48,"#bfdce9");beam.addColorStop(1,"#9fc7da00");
-    p.globalAlpha=alpha;p.fillStyle=beam;
-    p.fillRect(x-half,0,2*half,545);
-  }
-  p.restore();
-  p.globalCompositeOperation="destination-in";
-  const fade=p.createLinearGradient(0,0,0,h);
-  for(const [s,c] of [[0,"#0000"],[.23,"#000"],[.45,"#0005"],[.53,"#0004"],[.69,"#000"],[.93,"#0008"],[1,"#0000"]])fade.addColorStop(s,c);
-  p.fillStyle=fade;p.fillRect(0,0,w,h);
-  const width=p.createLinearGradient(0,0,w,0);
-  width.addColorStop(0,"#0000");width.addColorStop(.23,"#000");width.addColorStop(.77,"#000");width.addColorStop(1,"#0000");
-  p.fillStyle=width;p.fillRect(0,0,w,h);
+  terracePlans.set(map,plan);return plan;
 }
 function furnaceDraft(x,y,phase,t){
   if(slowMobile)return;
@@ -4336,216 +4300,161 @@ function furnaceDraft(x,y,phase,t){
   ctx.save();ctx.globalCompositeOperation="lighter";
   if(heated)for(let k=0;k<2;k++){
     const u=(t*.079+phase+k*.5)%1;
-    ctx.globalAlpha=.57*Math.sin(u*PI);
-    ctx.drawImage(heated,x-207+51*Math.sin(phase+4*u),y+464-u*233,420,250);
+    ctx.globalAlpha=.42*Math.sin(u*PI);
+    ctx.drawImage(heated,x-120+26*Math.sin(phase+4*u),y-43-u*107,235,165);
   }
   ctx.fillStyle="#ffb86d";
   for(let n=0;n<(touchUI?12:27);n++){
     const q=(n*.618+phase+t*(.095+.018*(n%7)))%1;
-    const px=x+((n*87+phase*55)%302)-151+Math.sin(9*q+3*n)*14;
-    const py=y+565-367*q;
+    const px=x+((n*61+phase*55)%112)-56+Math.sin(9*q+3*n)*11;
+    const py=y+31-145*q;
     ctx.globalAlpha=Math.sin(q*PI)*(.69+.25*Math.sin(n+t*4));
     ctx.fillRect(px,py,n%5?.92:1.7,n%3?1.7:3.9);
     if(!(n%7))glow(px,py,8,"#ff6823b3");
   }
   ctx.restore();
 }
-function drawVaultInterior(atlas){
-  ctx.fillStyle="#0d0b13";ctx.fillRect(camera.x-12,camera.y-12,W+24,H+24);
-  const vault=scenicPlate("lower-arcade",442,728,lowerArcade);
-  if(!vault)return;
-  const frame=scenicPlate("windlass",316,728,windingFrame);
-  const gear=scenicPlate("wheel",360,360,forgeWheel);
-  const brass=gear&&scenicPlate("aged-wheel",360,360,(q,w,h)=>{
-    q.drawImage(gear,0,0);
-    q.globalCompositeOperation="source-atop";q.globalAlpha=.38;
-    q.drawImage(atlas,6,4,614,612,0,0,w,h);
-    q.globalAlpha=1;q.fillStyle="#20142265";q.fillRect(0,0,w,h);
-  });
-  const hub=scenicPlate("clock-bearing",64,64,bronzeBearing);
-  const o=floor.nodes[0],t=smallMotion||slowMobile?0:visualTime;
-  const i0=Math.floor((camera.x-o.x-16)/vaultSpan+.5),j0=Math.floor((camera.y-o.y-16)/vaultRise+.5);
-  for(let j=j0;;j++){
-    const y=o.y+(j-.5)*vaultRise;
-    if(y>camera.y+H+16)break;
-    for(let i=i0;;i++){
-      const x=o.x+i*vaultSpan;
-      if(x-vaultSpan/2>camera.x+W+16)break;
-      ctx.drawImage(vault,x-vaultSpan/2,y,vaultSpan+.35,vaultRise+.35);
-      if(!(i&1))continue;
-      if(y+725>camera.y&&y+192<camera.y+H)furnaceDraft(x,y,2+Math.abs(3*i+j)*.237,t);
-      // Only a winding wheel needs a bearing. The other shaft is open.
-      if((i&2)||!frame||!brass)continue;
-      const cx=x+51,cy=y+312;
-      if(cx+158<camera.x-12||cx-158>camera.x+W+12)continue;
-      ctx.drawImage(frame,cx-158,y,316,vaultRise+.35);
-      if(cy+147<camera.y||cy-147>camera.y+H)continue;
-      ctx.save();ctx.translate(cx,cy);ctx.scale(1,.91);
-      // The rear edge gives the turning rim thickness. Its bearing is fixed.
-      ctx.save();ctx.translate(-4,6);ctx.rotate(t*.075);
-      ctx.globalAlpha=.55;ctx.drawImage(brass,-124,-124,248,248);ctx.restore();
-      ctx.save();ctx.rotate(t*.075);ctx.drawImage(brass,-124,-124,248,248);ctx.restore();
-      if(hub)ctx.drawImage(hub,-25,-25,50,50);
-      ctx.restore();
-    }
+function drawVaultInterior(){
+  const paving=scenicPlate("lower-paving",550,454,sunkenPaving);
+  ctx.fillStyle="#0f0d15";ctx.fillRect(camera.x-14,camera.y-14,W+28,H+28);
+  if(!paving)return;
+  const origin=floor.nodes[0],pw=TILE*8.5,ph=TILE*7;
+  const ox=origin.x-pw*.5,oy=origin.y-ph*.5;
+  const left=ox+Math.floor((camera.x-16-ox)/pw)*pw;
+  const top=oy+Math.floor((camera.y-16-oy)/ph)*ph;
+  for(let y=top;y<camera.y+H+16;y+=ph)for(let x=left;x<camera.x+W+16;x+=pw){
+    ctx.drawImage(paving,x,y,pw+.5,ph+.5);
   }
-  drawSuspendedBells(t);
-}
-
-// The gallery above the playing surface uses the same bays as the
-// undercroft, with the windows reflected across the shared sill.
-function galleryWall(a){
-  const panel=scenicPlate("clerestory-front",480,208,(q,w,h)=>{
-    for(let i=0;i<3;i++)q.drawImage(a,665+183*i,81,183,339,i*160,0,161,h);
-    const occlusion=q.createLinearGradient(0,0,0,h);
-    occlusion.addColorStop(0,"#04050d9e");occlusion.addColorStop(.32,"#03041100");
-    occlusion.addColorStop(.79,"#09051600");occlusion.addColorStop(1,"#070811cd");
-    q.fillStyle=occlusion;q.fillRect(0,0,w,h);
-    {
-      // Recessed amber lancets behind the foreground parapet.
-      for(const dx of [-1,0,1]){
-        q.save();q.translate(240+dx*55,190);
-        const rise=dx===0?172:135;
-        q.beginPath();q.moveTo(-24,0);q.lineTo(-24,47-rise);
-        q.quadraticCurveTo(-24,18-rise,0,-rise);
-        q.quadraticCurveTo(24,18-rise,24,47-rise);q.lineTo(24,0);q.closePath();
-        q.strokeStyle="#0d0a10";q.lineWidth=12;q.stroke();
-        q.strokeStyle="#94724a";q.lineWidth=3;q.stroke();
-        const g=q.createLinearGradient(0,-rise,0,0);
-        g.addColorStop(0,"#53181a");g.addColorStop(.31,"#b34419");g.addColorStop(.54,"#ffae31");
-        g.addColorStop(.71,"#fff5bd");g.addColorStop(.88,"#ff9b39");g.addColorStop(1,"#632121");
-        q.fillStyle=g;q.fill();q.clip();
-        q.strokeStyle="#733720b9";q.lineWidth=1.3;
-        q.beginPath();
-        for(let y=-rise-24;y<54;y+=20)for(const s of [-1,1]){
-          q.moveTo(-24,y);q.lineTo(24,y+48*s);
-        }
-        q.stroke();
-        q.strokeStyle="#25141ad9";q.lineWidth=3.5;
-        q.beginPath();
-        for(const side of [-1,1]){
-          q.moveTo(0,0);q.lineTo(0,68-rise);q.quadraticCurveTo(0,50-rise,side*12,39-rise);
-          q.quadraticCurveTo(side*23,49-rise,side*24,68-rise);
-        }
-        for(let y=-rise+74;y<0;y+=40){
-          q.moveTo(-24,y);q.lineTo(0,y+7);q.lineTo(24,y);
-        }
-        q.moveTo(10,25-rise);q.arc(0,25-rise,10,0,TAU);
-        q.stroke();q.restore();
-      }
-      const g=q.createRadialGradient(240,128,3,240,128,134);
-      g.addColorStop(0,"#ffca699f");g.addColorStop(.46,"#ff902547");g.addColorStop(1,"#ff961e00");
-      q.fillStyle=g;q.fillRect(105,0,270,h);
-    }
-
-  });
-  if(!panel)return null;
-  const mirror=scenicPlate("clerestory-return",384,136,(q,w,h)=>{
-    for(let i=0;i<h;i+=2){
-      const dx=(Math.sin(i*2.19)+Math.sin(i*.41))*(1+i*.023);
-      q.drawImage(panel,0,205-i*1.5,480,3,dx,i,w,2);
-    }
-    const fade=q.createLinearGradient(0,0,0,h);
-    fade.addColorStop(0,"#fff");fade.addColorStop(.32,"#fffa");fade.addColorStop(1,"#fff0");
-    q.globalCompositeOperation="destination-in";q.fillStyle=fade;q.fillRect(0,0,w,h);
-  });
-  return {panel,mirror};
-}
-function reflectedArches(p,wall,banks,level){
-  if(!wall?.mirror)return;
-  p.save();p.globalCompositeOperation="screen";
-  p.globalAlpha=[.57,.72,.31,.51,.54,.39,.48][level];
-  for(const b of banks){
-    if(b.side!==0||b.len<156)continue;
-    const count=Math.ceil(b.len/388),w=b.len/count;
-    for(let i=0;i<count;i++)p.drawImage(wall.mirror,b.x+w*i,b.y,w,Math.min(171,w*.61));
-  }
-  p.restore();
-}
-function retainingWall(p,a,level,bank,facade,wall){
-  const {side,x,y,len}=bank,c=lanternTone,rear=side===0,front=side===2;
-  p.save();
-  if(front||rear){
-    const start=front?x-len:x;
-    const bays=Math.max(1,Math.round(len/(front?75:88))),w=len/bays;
-    if(front){
-      // The near face hangs below the pavement and dissolves into the shaft.
-      for(let i=0;i<bays;i++){
-        const px=start+i*w;
-        if(facade)p.drawImage(facade,px-.5,y,w+1,283);
-        else p.drawImage(a,664,70,183,448,px,y,w,128);
-      }
+  const t=smallMotion||slowMobile?0:visualTime;
+  for(const item of terracePlan(floor)){
+    const {x,y,side,well}=item;
+    if(!inView(x,y,216))continue;
+    if(well){
+      const spiral=scenicPlate("winding-stair",480,480,stairWell);
+      if(!spiral)continue;
+      ctx.save();ctx.translate(x,y);ctx.scale(side,1);
+      ctx.drawImage(spiral,-160,-160,320,320);ctx.restore();
+      const phase=Math.abs(x+y)*.01;
+      glow(x-44*side,y+44,248,"#ff822626");
+      glow(x,y,96+4*Math.sin(t*1.6+phase),"#ff632828");
+      furnaceDraft(x,y,phase,t);
     }else{
-      const rise=len>=208?149:92;
-      const shade=p.createLinearGradient(0,y-rise-50,0,y);
-      shade.addColorStop(0,"#08091300");shade.addColorStop(.36,"#070711cc");shade.addColorStop(1,"#0a0810");
-      p.fillStyle=shade;p.fillRect(start-3,y-rise-50,len+6,rise+50);
-      if(wall&&len>=156){
-        const count=Math.ceil(len/388),span=len/count;
-        for(let i=0;i<count;i++)p.drawImage(wall.panel,start+i*span-.5,y-rise,span+1,rise);
-      }else for(let i=0;i<bays;i++){
-        const px=start+i*w;
-        p.drawImage(a,664+183*(i%3),54,183,375,px-.5,y-rise,w+1,rise);
-        const lamp=px+w*.53,cy=y-rise*.37;
-        const g=p.createRadialGradient(lamp,cy,1,lamp,cy,34);
-        g.addColorStop(0,"#fff4bac4");g.addColorStop(.13,c+"92");g.addColorStop(1,c+"00");
-        p.fillStyle=g;p.fillRect(lamp-34,cy-34,68,68);
-      }
-      const occlusion=p.createLinearGradient(0,y-41,0,y);
-      occlusion.addColorStop(0,"#04031000");occlusion.addColorStop(1,"#04030adb");
-      p.fillStyle=occlusion;p.fillRect(start,y-41,len,41);
+      const steps=scenicPlate("stair-flight",352,212,terraceSteps);
+      if(!steps)continue;
+      ctx.save();ctx.translate(x,y);ctx.rotate(side?PI/2:PI);
+      const depth=item.depth||148;
+      ctx.drawImage(steps,-106,-depth/2,212,depth);ctx.restore();
     }
-  }else{
-    const sign=side===1?1:-1,top=side===1?y:y-len;
-    p.translate(x,top);p.scale(sign,1);
-    // Fall off at both ends as well as across the ledge, even on a single step.
-    p.save();p.translate(0,len*.5);p.scale(1,(len*.5+53)/99);
-    const cast=p.createRadialGradient(0,0,0,0,0,99);
-    cast.addColorStop(0,"#03020af0");cast.addColorStop(.53,"#02030a94");cast.addColorStop(1,"#07051100");
-    p.fillStyle=cast;p.fillRect(0,-99,99,198);p.restore();
-
-    const n=Math.max(1,Math.round(len/166));
-    for(let i=0;i<n;i++){
-      const py=i*len/n;
-      p.drawImage(a,702,5,105,591,13,py,37,len/n+1);
-      p.fillStyle="#08071573";p.fillRect(13,py,37,len/n+1);
-    }
-    if(len>=102)for(let i=0;i<n;i++){
-      const py=(i+.48)*len/n;
-      p.drawImage(a,818,7,61,573,15,py-len/(2*n),37,len/n);
-      const lamp=p.createRadialGradient(33,py-20,0,33,py-20,48);
-      lamp.addColorStop(0,c+"b0");lamp.addColorStop(1,c+"00");
-      p.fillStyle=lamp;p.fillRect(-15,py-68,96,96);
-      p.fillStyle="#ffe5a8";p.fillRect(32,py-24,2,7);
-    }
+  }
+}
+// Continuous top surfaces. In local coordinates positive Y always points
+// onto the playable floor. Leave the darker gallery outside the coping.
+function terraceShade(p,b){
+  const {x,y,side,len}=b;
+  p.save();p.translate(x,y);p.rotate(side*PI/2);
+  const shadow=p.createLinearGradient(0,-112,0,-19);
+  shadow.addColorStop(0,"#04030d00");shadow.addColorStop(.46,"#04040da4");shadow.addColorStop(1,"#04030dff");
+  p.fillStyle=shadow;p.fillRect(-1,-112,len+2,93);
+  // Round the shadow ends so right angle joins have no diagonal cracks.
+  const end=p.createRadialGradient(0,0,20,0,0,112);
+  end.addColorStop(0,"#04030deb");end.addColorStop(.48,"#04040d7d");end.addColorStop(1,"#04061100");
+  p.save();p.fillStyle=end;p.fillRect(-112,-112,112,112);p.restore();
+  p.save();p.translate(len,0);p.scale(-1,1);p.fillStyle=end;p.fillRect(-112,-112,112,112);p.restore();
+  p.fillStyle="#080611";p.fillRect(-38,-47,len+76,46);
+  p.fillStyle="#46352b";p.fillRect(-38,-47,len+76,1.3);
+  if(len>=185){
+    const count=Math.floor(len/185);
+    for(let i=0;i<count;i++)glow((i+.5)*len/count,-45,98,"#f377283c",p);
+  }
+  // Exposed course under the coping. The projected height is only 8 units.
+  p.fillStyle="#231b20";p.fillRect(-33,-42,len+66,9);
+  p.fillStyle="#564031";p.fillRect(-33,-39,len+66,1.3);
+  p.restore();
+}
+function parapet(p,a,{x,y,side,len}){
+  p.save();p.translate(x,y);p.rotate(side*PI/2);
+  const n=Math.max(1,Math.round(len/62)),w=len/n;
+  const lit=side===0||side===3;
+  p.fillStyle="#100d12";p.fillRect(-33,-34,len+66,34);
+  // Chipped top slabs. The long course and the joints follow the wall.
+  for(let i=0;i<n;i++){
+    const u=i*w,k=(x+3*y+side*91+i*179);
+    p.drawImage(a,3+k%458,6+(k*13)%512,147,78,u+.6,-33,w-1.2,31);
+    p.fillStyle=lit?"#271c2447":"#110f175e";p.fillRect(u,-33,w,31);
+    p.fillStyle="#efcf9b64";p.fillRect(u+.9,-33,1.2,30);
+    p.fillStyle="#0e0a1277";p.fillRect(u+w-2.1,-33,1.8,30);
+  }
+  p.fillStyle=lit?"#f3d7a999":"#d9c2a25e";p.fillRect(0,-33,len,1.6);
+  p.fillStyle="#100911ce";p.fillRect(0,-5,len,3);
+  p.fillStyle=lit?"#907151":"#c2a277";p.fillRect(0,-3,len,1);
+  p.fillStyle="#0c090ed4";p.fillRect(0,-30,len,3);
+  p.fillStyle="#946e45";p.fillRect(0,-29,len,1.1);
+  // Recessed slots admit light from the furnace, seen from above.
+  const count=Math.floor(len/185);
+  for(let i=0;i<count;i++){
+    const u=(i+.5)*len/count;
+    p.fillStyle="#171116";p.fillRect(u-34,-27,68,20);
+    p.strokeStyle="#97724c";p.lineWidth=1.2;p.strokeRect(u-34,-27,68,20);
+    const coal=p.createLinearGradient(0,-26,0,-8);
+    coal.addColorStop(0,"#37191a");coal.addColorStop(.43,"#ff9e35");coal.addColorStop(.64,"#ffd48a");coal.addColorStop(1,"#842917");
+    p.fillStyle=coal;
+    for(let j=-4;j<=4;j++)p.fillRect(u+6*j-2,-25,3.5,15);
+    glow(u,-17,62,"#fd772d49",p);
+    glow(u,-17,25,"#ffb84b42",p);
   }
   p.restore();
 }
-function coping(p,a,level,{x,y,side,len}){
-  const rear=side===0,front=side===2,depth=rear?22:front?33:34;
-  const rows=[[634,103],[750,105],[868,107],[989,106],[1108,135]];
-  const row=(side+Math.floor((x+y)/TILE))%5;
-  p.save();p.translate(x,y);p.rotate(side*PI/2);
-  const n=Math.max(1,Math.round(len/157)),width=len/n;
-  for(let i=0;i<n;i++){
-    const [sy,h]=rows[(row+i+(front?2:0))%5];
-    const sw=Math.min(604,Math.round(width*4));
-    const sx=636+((i*139+row*17+side*59)%Math.max(1,605-sw));
-    const px=i*width;
-    p.drawImage(a,sx,sy,sw,h,px-1,-depth,width+2,depth+1);
-    if(rear){
-      const rise=len>=208?149:92;
-      p.drawImage(a,sx,868,sw,107,px-1,-rise-12,width+2,19);
+function cornerBlock(p,w,h){
+  const a=masonryAtlas();
+  p.translate(w/2,h/2);p.scale(w/60,h/60);
+  function oct(r,k){
+    p.beginPath();p.moveTo(-r+k,-r);p.lineTo(r-k,-r);p.lineTo(r,-r+k);
+    p.lineTo(r,r-k);p.lineTo(r-k,r);p.lineTo(-r+k,r);p.lineTo(-r,r-k);p.lineTo(-r,-r+k);p.closePath();
+  }
+  for(const [z,r,c] of [[6,24,"#080612"],[4,24,"#33252a"],[2,23,"#856649"],[0,24,"#151019"]]){
+    p.save();p.translate(0,z);oct(r,6);p.fillStyle=c;p.fill();p.restore();
+  }
+  p.save();oct(22,5);p.clip();p.drawImage(a,109,68,104,101,-22,-22,44,44);
+  const cut=p.createLinearGradient(-18,-24,14,20);
+  cut.addColorStop(0,"#f6d79b80");cut.addColorStop(.3,"#9371492e");cut.addColorStop(1,"#130e1978");
+  p.fillStyle=cut;p.fillRect(-24,-24,48,48);p.restore();
+  oct(22,5);p.lineWidth=1;p.strokeStyle="#dbc091ac";p.stroke();
+  oct(16,4);p.strokeStyle="#19131be8";p.lineWidth=2;p.stroke();
+  p.rotate(PI/4);p.fillStyle="#251a1a";p.fillRect(-6,-6,12,12);
+  p.strokeStyle="#b08b5c";p.lineWidth=1.2;p.strokeRect(-6,-6,12,12);
+  p.fillStyle="#be905d";p.fillRect(-2,-2,4,4);
+}
+function terraceCorners(p,banks){
+  const block=scenicPlate("corner-stone",108,108,cornerBlock);
+  if(!block)return;
+  const ends=new Map(),d=[[0,-1],[1,0],[0,1],[-1,0]];
+  for(const {x,y,len,side} of banks){
+    const [dx,dy]=d[side],ex=x-dy*len,ey=y+dx*len;
+    ends.set(ex+ey*WORLD_W,{side,len});
+  }
+  for(const {x,y,side,len} of banks){
+    const before=ends.get(x+y*WORLD_W);
+    if(!before||before.side%2===side%2)continue;
+    const prev=before.side,dx=d[prev][0]+d[side][0],dy=d[prev][1]+d[side][1];
+    const cx=x+dx*17,cy=y+dy*17;
+    if((prev+1)%4===side&&Math.min(len,before.len)>=TILE*2){
+      p.drawImage(block,cx-30,cy-30,60,60);
+    }else{
+      // Short bends share a single dressed stone instead of stacking
+      // several finials over the same tile.
+      const a=masonryAtlas(),sx=(x+3*y)%474,sy=(y*7+x)%473;
+      p.fillStyle="#100d12";p.fillRect(cx-17,cy-17,34,34);
+      p.drawImage(a,sx,sy,116,109,cx-16,cy-16,32,32);
+      p.fillStyle="#17131c75";p.fillRect(cx-16,cy-16,32,32);
+      p.strokeStyle="#b68c5d7a";p.lineWidth=1;p.strokeRect(cx-14,cy-14,28,28);
+      p.fillStyle="#23181a";p.fillRect(cx-3,cy-3,6,6);
+      p.fillStyle="#b79460";p.fillRect(cx-2,cy-2,4,3);
     }
   }
-  p.fillStyle=parapetTone+"26";p.fillRect(0,-depth,len,depth);
-  p.fillStyle="#090610bb";p.fillRect(0,-1,len,3);
-  p.fillStyle="#ead7ac83";p.fillRect(0,-depth,len,1.4);
-  p.restore();
 }
 function stoneContact(p,level,{x,y,side,len}){
   p.save();p.translate(x,y);p.rotate(side*PI/2);
-  const depth=side===0?116:side===2?30:63;
+  const depth=side===0?67:side===2?32:47;
   const shade=p.createLinearGradient(0,0,0,depth);
   shade.addColorStop(0,"#04030bf2");shade.addColorStop(.075,"#060510ac");shade.addColorStop(.38,"#08081446");shade.addColorStop(1,"#08061100");
   p.fillStyle=shade;p.beginPath();p.moveTo(0,0);p.lineTo(len,0);
@@ -4565,165 +4474,11 @@ function stoneContact(p,level,{x,y,side,len}){
   }
   p.restore();
 }
-// Cap the exposed ends of the parapets with a full column. Its foot fades into
-// the shaft, so corners do not end in a floating cut through the background.
-function shaftPier(p,w,h){
-  const a=masonryAtlas();
-  p.drawImage(a,821,3,54,614,7,0,w-14,h);
-  p.drawImage(a,815,87,66,106,0,8,w,86);
-  p.drawImage(a,936,869,107,77,0,0,w,36);
-  const light=p.createLinearGradient(0,0,0,h);
-  light.addColorStop(0,"#12070d27");light.addColorStop(.44,"#05040c74");light.addColorStop(1,"#0d0b18cc");
-  p.fillStyle=light;p.fillRect(7,0,w-14,h);
-  const veil=p.createLinearGradient(0,0,0,h);
-  veil.addColorStop(0,"#000");veil.addColorStop(.35,"#000");veil.addColorStop(.83,"#0005");veil.addColorStop(1,"#0000");
-  p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
-}
-function capCorners(p,banks,level){
-  const pier=scenicPlate("shaft-pier",96,442,shaftPier);
-  if(!pier)return;
-  for(const b of banks){
-    if(!(b.side%2))continue;
-    const top=b.side===1?b.y:b.y-b.len,bottom=top+b.len;
-    const sign=b.side===1?1:-1;
-    p.save();p.translate(b.x,0);p.scale(sign,1);
-    p.drawImage(pier,-2,top-(b.len>90?73:33),49,204);
-    p.drawImage(pier,-3,bottom-37,49,221);
-    p.restore();
-  }
-  // Chains between the stone piers follow the actual length of each span.
-  p.save();p.lineCap="round";
-  for(const b of banks){
-    if(b.side!==2||b.len<144)continue;
-    const n=Math.ceil(b.len/315),span=b.len/n;
-    const y=b.y+25,drop=Math.min(61,span*.26);
-    for(let i=0;i<n;i++){
-      const x=b.x-b.len+i*span;
-      p.beginPath();p.moveTo(x,y);p.quadraticCurveTo(x+span*.5,y+drop*2,x+span,y);
-      p.lineWidth=4.6;p.strokeStyle="#080812ec";p.stroke();
-      p.setLineDash?.([3,5]);p.lineWidth=1.6;p.strokeStyle=parapetTone+"d1";p.stroke();
-      p.setLineDash?.([]);
-      for(const u of [x,x+span]){
-        p.beginPath();p.arc(u,y,6,0,TAU);p.fillStyle="#100d14";p.fill();
-        p.strokeStyle=parapetTone;p.lineWidth=2;p.stroke();
-      }
-    }
-  }
-  p.restore();
-}
-// A projecting pier has a sloping stone cap, a return facing into the
-// shaft and a stepped front. Mirror it at the opposite end of the wall.
-function cutwater(p,w,h){
-  const a=masonryAtlas();
-  const face=(points,fill,edge=null)=>{
-    p.beginPath();p.moveTo(...points[0]);
-    for(let j=1;j<points.length;j++)p.lineTo(...points[j]);
-    p.closePath();p.fillStyle=fill;p.fill();
-    if(edge){p.strokeStyle=edge;p.lineWidth=1.4;p.stroke()}
-  };
-  const course=(u,v,b,d,side,depth,row)=>{
-    // Return face shares the same masonry course, but points away from the key light.
-    p.save();p.translate(u+b,v);p.transform(1,-depth/side,0,1,0,0);
-    p.drawImage(a,834,row,142,78,0,0,side,d);
-    p.fillStyle="#0d07169b";p.fillRect(0,0,side,d);p.restore();
-    p.drawImage(a,675,row,202,78,u,v,b,d);
-    p.fillStyle="#090616ca";p.fillRect(u,v+d-3,b,4);
-    p.fillStyle="#ffde9d94";p.fillRect(u,v,b,2);
-  };
-  p.save();p.translate(102,66);p.transform(1,-.64,0,1,0,0);
-  p.drawImage(a,671,36,155,569,0,0,42,493);
-  p.fillStyle="#04020f96";p.fillRect(0,0,42,493);p.restore();
-  p.drawImage(a,817,5,63,610,21,63,82,496);
-  p.drawImage(a,689,94,133,421,30,139,62,235);
-  const lantern=p.createRadialGradient(61,225,2,61,225,36);
-  lantern.addColorStop(0,"#fff9bea6");lantern.addColorStop(.19,"#ffac4394");lantern.addColorStop(1,"#f4571200");
-  p.fillStyle=lantern;p.fillRect(25,189,72,72);
-  p.fillStyle="#fff4b9";p.fillRect(59,216,4,19);
-  p.drawImage(a,826,54,22,487,19,105,16,294);
-  p.drawImage(a,850,54,22,487,89,105,16,294);
-  p.fillStyle="#080615ac";p.fillRect(21,112,84,28);
-  course(12,382,100,36,40,30,750);
-  course(16,125,92,17,41,28,868);
-  course(10,90,104,31,42,28,750);
-  course(3,59,116,34,40,28,633);
-  const top=[[3,59],[41,18],[153,18],[159,31],[119,59]];
-  p.save();face(top,"#372c2a");p.clip();
-  p.transform(1,0,-.91,1,53,0);
-  p.drawImage(a,85,183,203,131,0,16,138,49);
-  const sun=p.createLinearGradient(0,15,0,60);
-  sun.addColorStop(0,"#ffe4b77d");sun.addColorStop(1,"#ffcb872a");
-  p.fillStyle=sun;p.fillRect(0,15,151,51);p.restore();
-  face(top,"#fff3e009","#ffe5b486");
-  face([[37,49],[55,28],[119,28],[94,49]],"#0d0a1394","#f2dcb177");
-  face([[37,44],[55,23],[119,23],[94,44]],"#685749","#ffeba68e");
-  face([[50,40],[63,28],[106,28],[88,40]],"#2a1d1a","#a9844b");
-  const haze=p.createLinearGradient(0,50,0,h);
-  haze.addColorStop(0,"#07051305");haze.addColorStop(.4,"#0704117a");haze.addColorStop(1,"#0b0617ec");
-  p.globalCompositeOperation="source-atop";p.fillStyle=haze;p.fillRect(0,0,w,h);
-  // Keep the ember rim on the return face of the stone.
-  const rim=p.createRadialGradient(143,289,1,143,289,137);
-  rim.addColorStop(0,"#ff975594");rim.addColorStop(.31,"#d856274f");rim.addColorStop(1,"#f8651700");
-  p.fillStyle=rim;p.fillRect(0,150,w,279);
-  p.fillStyle="#ffb9638a";p.fillRect(101,195,2,168);
-  p.fillStyle="#ffdc95";p.fillRect(59,218,4,17);
-  const veil=p.createLinearGradient(0,0,0,h);
-  veil.addColorStop(0,"black");veil.addColorStop(.36,"black");veil.addColorStop(1,"#0000");
-  p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
-}
-function outworks(p,banks){
-  const pier=scenicPlate("cutwater",162,560,cutwater);
-  if(!pier)return;
-  for(const {x,y,side,len} of banks){
-    if(side===2&&len>=200){
-      const spans=Math.ceil(len/315);
-      for(let i=0;i<=spans;i++){
-        const u=x-len+len*i/spans;
-        p.drawImage(pier,u-39,y-11,80,264);
-      }
-    }else if(side===0&&len>=155){
-      const count=Math.ceil(len/285);
-      for(let i=0;i<=count;i++){
-        const u=x+len*i/count,scale=len>=208?1:.76;
-        p.save();p.translate(u,y);p.scale(i===0?-scale:scale,scale);
-        p.drawImage(pier,-34,-175,81,280);p.restore();
-      }
-    }else if(side%2&&len>=156){
-      const start=side===1?y:y-len;
-      const steps=Math.ceil(len/295);
-      p.save();p.translate(x,start);p.scale(side===1?1:-1,1);
-      for(let i=0;i<steps;i++){
-        const v=(i+.67)*len/steps;
-        p.drawImage(pier,9,v-64,87,297);
-      }
-      p.restore();
-    }
-  }
-}
-function* buildStoneEdges(p,a,map,level,banks,wall){
-  const facade=scenicPlate("vault-bay",154,404,(q,w,h)=>{
-    q.drawImage(a,665,47,183,571,0,0,w,h);
-    const shadow=q.createLinearGradient(0,0,0,h);
-    shadow.addColorStop(0,"#02011233");shadow.addColorStop(.75,"#03031386");shadow.addColorStop(1,"#030313cf");
-    q.fillStyle=shadow;q.fillRect(0,0,w,h);
-    // The grating sits inside the stone reveal and lights its lower lip.
-    const grate=q.createLinearGradient(0,95,0,218);
-    grate.addColorStop(0,"#761d1100");grate.addColorStop(.34,"#c8461fcb");
-    grate.addColorStop(.6,"#ffcb68");grate.addColorStop(.71,"#fff1ac");grate.addColorStop(1,"#bd431300");
-    q.fillStyle=grate;
-    for(let i=-1;i<=1;i++)q.fillRect(86+i*9,99+Math.abs(i)*19,5,117-Math.abs(i)*21);
-    q.fillStyle="#1c0d12";q.fillRect(72,145,35,3);q.fillRect(72,186,35,4);
-    const heat=q.createRadialGradient(88,174,3,88,174,84);
-    heat.addColorStop(0,"#ffb255a6");heat.addColorStop(.28,"#fe682963");heat.addColorStop(1,"#b92e1400");
-    q.fillStyle=heat;q.fillRect(0,90,w,168);
-    const veil=q.createLinearGradient(0,0,0,h);
-    veil.addColorStop(0,"#000");veil.addColorStop(.28,"#000");veil.addColorStop(.7,"#0007");veil.addColorStop(1,"#0000");
-    q.globalCompositeOperation="destination-in";q.fillStyle=veil;q.fillRect(0,0,w,h);
-  });
+function* buildStoneEdges(p,a,map,level,banks){
   p.save();cutAbyss(p,map,level);
-  for(const bank of banks)retainingWall(p,a,level,bank,facade,wall);
-  for(const bank of banks)coping(p,a,level,bank);
-  capCorners(p,banks,level);
-  outworks(p,banks);
+  for(const bank of banks)terraceShade(p,bank);
+  for(const bank of banks)parapet(p,a,bank);
+  terraceCorners(p,banks);
   p.restore();
   yield;
   for(const bank of banks){
@@ -4735,24 +4490,20 @@ function* buildStoneEdges(p,a,map,level,banks,wall){
       const owner=map.owners[tileAt(clamp(x,bank.x+1,bank.x+bank.len-1),y+1)];
       const room=map.nodes[owner];
       const sign=room?room.flip:1;
-      // The contact patch stays sharp while the shadow fans out
-      // along the same axis as the room's clerestory.
+      // A short cast shadow ties the low sill to the paving.
       p.save();p.translate(x,y);p.scale(sign,1);
-      const cast=p.createLinearGradient(0,0,0,147);
-      cast.addColorStop(0,"#050410df");cast.addColorStop(.43,"#09071484");cast.addColorStop(1,"#10071900");
+      const cast=p.createLinearGradient(0,0,0,57);
+      cast.addColorStop(0,"#050410cb");cast.addColorStop(.43,"#09071454");cast.addColorStop(1,"#10071900");
       p.fillStyle=cast;
-      for(const blur of [0,9,21]){
-        p.globalAlpha=blur===0?.69:.28;
-        p.beginPath();p.moveTo(-31,0);p.lineTo(30,0);
-        p.lineTo(-57+blur,148);p.lineTo(-124-blur,148);p.fill();
-      }
+      p.beginPath();p.moveTo(-18,0);p.lineTo(18,0);
+      p.lineTo(-18,58);p.lineTo(-61,58);p.fill();
       p.restore();
     }
   }
 }
 
 // Do not allocate the empty outer thirds of the map at device density.
-// Include the projecting piers, the rear of the vaults and the full drop.
+// Keep a guard band for the coping and its cast shadow.
 let sceneryLeft=0,sceneryTop=0,terrainReduced=false;
 function terrainBounds(map,stone){
   if(!stone)return {left:0,top:0,right:WORLD_W,bottom:WORLD_H};
@@ -4784,13 +4535,11 @@ function* paintMaze(map,level,img,density,stone,relief){
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
   if(sculpted)yield;
   const banks=landscapeBanks(map);
-  const wall=stone&&galleryWall(stone);
   if(material&&stone)polishStone(pen,area,level);
   yield;
-  reflectedArches(pen,wall,banks,level);
   finishStone(pen,level,map);
   yield;
-  if(stone)yield* buildStoneEdges(pen,stone,map,level,banks,wall);
+  if(stone)yield* buildStoneEdges(pen,stone,map,level,banks);
 
   else for(let i=0;i<banks.length;i++){
     paintBank(pen,level,banks[i]);
@@ -4859,7 +4608,7 @@ function drawArena(){
   prepareScenery(floor,stage,img,density);
   if(!sceneryLost&&floor.sceneryScale===density){
     try{
-      if(sceneryStone)drawVaultInterior(sceneryStone);
+      if(sceneryStone)drawVaultInterior();
       ctx.drawImage(scenery,(camera.x-sceneryLeft)*density,(camera.y-sceneryTop)*density,W*density,H*density,camera.x,camera.y,W,H);
       return;
     }catch{
@@ -5996,52 +5745,6 @@ function castHeroOnStone(actor,time){
     ctx.drawImage(shadow,-112,-132,224,208);
   }
   ctx.restore();
-}
-function towerBellPlate(){
-  return scenicPlate("tower-bell",400,800,p=>{
-    p.scale(2,2);p.translate(100,0);
-    const ink="#0b0912",gold="#ffda88";
-    const metal=p.createLinearGradient(-86,0,86,0);
-    [ink,"#72402b","#38282b","#151520","#251c26","#77513a","#d78a3b","#532c1d",gold].forEach((c,i)=>metal.addColorStop(i/8,c));
-    function oval(x,y,a,b,fill,edge=ink,w=2){
-      p.beginPath();p.ellipse(x,y,a,b,0,0,Math.PI*2);
-      p.fillStyle=fill;p.fill();p.strokeStyle=edge;p.lineWidth=w;p.stroke();
-    }
-    for(let i=0;i<14;i++){
-      const y=i*15;
-      oval(0,y,i%2?3:8,13,ink,"#120e15",6);
-      p.beginPath();p.ellipse(2,y,i%2?3:8,13,0,-1.2,.7);
-      p.strokeStyle="#a86639";p.lineWidth=1.6;p.stroke();
-    }
-    oval(0,211,15,18,ink,"#472727",7);
-    oval(0,230,44,13,metal);
-    p.beginPath();p.moveTo(-85,348);
-    p.bezierCurveTo(-43,317,-66,239,-29,228);
-    p.quadraticCurveTo(0,219,29,228);
-    p.bezierCurveTo(66,239,43,317,85,348);
-    p.lineTo(89,361);p.lineTo(-89,361);p.closePath();
-    p.fillStyle=metal;p.fill();p.lineWidth=3;p.strokeStyle=ink;p.stroke();
-    p.beginPath();p.moveTo(14,224);p.bezierCurveTo(73,230,40,320,85,348);
-    p.strokeStyle=gold;p.lineWidth=2;p.stroke();
-    for(const x of [-40,-21,4,29,48]){
-      const a=12-Math.abs(x)*.13;
-      p.beginPath();p.moveTo(x-a,320);p.quadraticCurveTo(x-a,270,x,262);
-      p.quadraticCurveTo(x+a,270,x+a,320);p.closePath();
-      p.fillStyle="#080610bd";p.strokeStyle=x>0?"#b47545":"#42292a";p.lineWidth=1.4;p.fill();p.stroke();
-      oval(x,284,a*.43,6,metal);
-      p.fillStyle=metal;p.fillRect(x-1,290,2,29);
-    }
-    for(const y of [247,254,320,326,345,352]){
-      const r=y<260?48:y<340?67:86;
-      p.beginPath();p.moveTo(-r,y);p.quadraticCurveTo(0,y+10,r,y);
-      p.strokeStyle=ink;p.lineWidth=6;p.stroke();p.strokeStyle=metal;p.lineWidth=3.3;p.stroke();
-    }
-    oval(0,363,90,15,ink,metal,5);
-    oval(0,364,77,10,"#180e16","#b06a2c");
-    p.beginPath();p.ellipse(0,362,87,13,0,0,PI);p.strokeStyle="#f5ae53";p.lineWidth=1.8;p.stroke();
-    oval(0,376,13,18,metal);
-    p.beginPath();p.ellipse(0,376,14,18,0,.1,1.7);p.strokeStyle=gold;p.stroke();
-  });
 }
 // A crown of chased brass feathers. Each vane pivots independently about
 // the shoulder. The enamel, raised rib and edge reflection share a single atlas.
