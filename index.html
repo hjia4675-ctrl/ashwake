@@ -4324,15 +4324,119 @@ function floorcraftAtlas(){
 }
 // Guide long cuts by the actual motif. Their centre lines describe the
 // route of the tool; only the depth profile is used on the floor.
-function carvingRibs(q,id,w,h){
-  if(typeof Path2D==="undefined"||!Path2D.prototype.addPath||(id!==1&&id!==4&&id!==8&&id!==12))return null;
-  const path=new Path2D(),fine=new Path2D();
+// Paths describe stone cuts in local coordinates. They never paint colour
+// on the map. The pressure of each tool is sampled at the final panel size.
+function traceHallCut(id,path,fine,pocket,oval){
+  const cut=(d,low=false)=>{const v=new Path2D(d);path.addPath(v);if(low)pocket.addPath(v)};
+  const etch=d=>fine.addPath(new Path2D(d));
+  if(id===0){
+    // Turned acanthus at the bases of the cloister columns.
+    cut("M40 258 Q113 234 139 148 C168 59 238 59 246 108 C255 146 207 165 193 138 C184 119 206 101 217 116 Q195 118 211 131 C240 137 237 83 199 97 C153 114 175 241 40 258 Z",true);
+    cut("M130 175 Q116 117 80 135 Q99 100 68 83 Q113 80 125 111 Q117 71 156 44 Q149 93 171 96 M124 207 Q71 176 48 203 Q60 182 41 166 Q94 144 124 207 M154 185 Q179 224 233 195 Q220 236 173 220 Q157 215 126 228");
+    etch("M74 244 Q128 219 148 150 M93 98 Q120 114 130 153 M71 177 L106 193 M143 70 Q136 94 141 121 M145 207 Q171 218 204 213 M181 82 Q212 45 250 78");
+  }else if(id===2){
+    // Iron stitching follows the existing break under the bridges.
+    cut("M149 14 L162 63 L142 97 L149 135 L131 164 L151 212 L143 247 L163 290");
+    etch("M157 70 L183 53 L197 29 M139 152 L99 126 L83 92 M149 216 L181 194 L201 203 L225 188");
+    for(const y of [52,152,252]){
+      path.moveTo(79,y-13);
+      for(const [x,d] of [[113,-6],[192,-6],[227,-13],[227,13],[193,6],[113,6],[79,13]])path.lineTo(x,y+d);
+      path.closePath();
+      for(const x of [92,214])oval(fine,x,y,5,5);
+    }
+  }else if(id===3){
+    // Wandering fault veins with tapering forks.
+    cut("M38 257 L69 194 L117 178 L133 142 L175 118 L204 65 L254 46 M117 178 L106 226 L119 247 M175 118 L202 128 L225 108 L260 117");
+    etch("M70 194 L68 155 L43 131 M133 142 L102 130 L81 84 L60 82 M166 122 L157 76 L178 41 M133 153 L168 166 L191 203 L228 212 M263 100 L243 98 L220 107 M92 217 L77 237");
+  }else if(id===5){
+    // Cupped hands shelter a votive flame.
+    cut("M152 165 C101 147 108 103 127 82 Q125 110 144 106 C163 77 135 63 160 29 C151 70 202 79 180 120 Q201 109 198 94 C213 128 188 156 152 165 Z",true);
+    etch("M152 156 Q129 141 157 109 Q179 138 152 156 M108 76 L88 57 M95 104 L65 94 M206 75 L226 52 M214 100 L249 88");
+    for(const sign of [-1,1]){
+      const x=t=>152+sign*t;
+      path.moveTo(x(26),269);path.lineTo(x(20),222);
+      path.bezierCurveTo(x(21),203,x(6),207,x(5),182);
+      path.bezierCurveTo(x(46),188,x(53),140,x(84),152);
+      path.lineTo(x(61),184);path.quadraticCurveTo(x(88),169,x(112),115);
+      path.bezierCurveTo(x(146),137,x(87),203,x(62),223);
+      path.lineTo(x(72),253);path.moveTo(x(23),237);path.lineTo(x(66),223);
+      fine.moveTo(x(24),249);fine.lineTo(x(68),235);
+      fine.moveTo(x(60),184);fine.quadraticCurveTo(x(52),195,x(38),195);
+      fine.moveTo(x(77),161);fine.lineTo(x(97),122);
+    }
+  }else if(id===6){
+    // Alternating diagonal stone mouldings and cut diamond keys.
+    cut("M40 226 L226 40 M78 264 L264 78 M56 168 L157 67 M155 254 L245 164");
+    etch("M46 231 L232 45 M73 258 L258 73 M34 177 L161 50 M142 281 L263 160");
+    for(let t=72;t<=232;t+=40){
+      const y=304-t;
+      path.moveTo(t-17,y+17);path.lineTo(t-14,y-14);path.lineTo(t+17,y-17);path.lineTo(t+14,y+14);path.closePath();
+      fine.moveTo(t-7,y+7);fine.lineTo(t+7,y-7);
+    }
+  }else if(id===7){
+    for(const y of [40,92,144,196]){
+      path.moveTo(39,y+75);path.lineTo(152,y);path.lineTo(265,y+75);
+      fine.moveTo(50,y+77);fine.lineTo(152,y+10);fine.lineTo(254,y+77);
+      fine.moveTo(152,y+10);fine.lineTo(152,y+40);
+    }
+  }else if(id===9){
+    // Two koi moving against the flow.
+    const fish=new Path2D("M28 7 C9 11 -27 3 -35 -30 C-42 -54 5 -70 24 -53 C54 -27 21 -4 28 7 Z");
+    const fin=new Path2D("M-19 -17 Q-58 -24 -53 -55 L-34 -42 M20 -16 Q54 7 53 -24 L33 -38 M-33 -28 Q-9 -43 25 -38 M-30 -46 Q9 -51 9 -19 M6 -10 Q20 -15 25 -24");
+    for(const [x,y,r] of [[107,150,42],[196,153,222]]){
+      const m=new DOMMatrix().translate(x,y).rotate(r);
+      path.addPath(fish,m);pocket.addPath(fish,m);fine.addPath(fin,m);
+      path.addPath(new Path2D("M-17 -8 Q5 13 -7 61 Q-24 88 -48 77 Q-49 54 -17 48 Q1 37 -17 -8 M-7 60 Q26 81 34 62 Q28 43 -3 47"),m);
+      fine.addPath(new Path2D("M8 2 Q23 34 -7 61 M-16 -42 L-13 -42 M14 -52 L17 -52"),m);
+    }
+    oval(fine,153,151,118,102,-.46,2.46,4.27);oval(fine,153,151,125,111,-.46,-.54,1.14);
+  }else if(id===10){
+    // Botanical embroidery preserved as an interrupted woven border.
+    cut("M48 55 V245 L88 261 L209 248 L245 214 V65 M69 57 V229 L198 219 L224 202 V55");
+    cut("M152 207 Q77 167 85 116 Q128 114 144 149 Q97 97 152 53 Q207 97 160 149 Q176 114 219 116 Q227 167 152 207 Z",true);
+    etch("M152 68 V207 M102 133 L152 191 L202 133 M134 96 L152 117 L170 96 M95 183 Q152 228 210 181");
+    for(let x=96;x<210;x+=11){fine.moveTo(x,260-(x-90)*.1);fine.lineTo(x-4,268+5*Math.sin(x));}
+  }else if(id===11){
+    for(const r of [24,85,106,119])oval(path,152,152,r,r);
+    oval(fine,152,152,94,39,-.68);oval(fine,152,152,42,102,-.68);
+    for(let j=0;j<32;j++){
+      const c=Math.cos(j*Math.PI/16),s=Math.sin(j*Math.PI/16),r=j%4?96:88;
+      fine.moveTo(152+103*c,152+103*s);fine.lineTo(152+r*c,152+r*s);
+    }
+    cut("M62 229 L143 141 L244 75 L162 165 Z",true);
+    etch("M91 204 L217 98 M108 99 L194 205");
+  }else if(id===13){
+    // Flying crane, with a folded neck and two distinct fans of feathers.
+    cut("M35 234 L108 158 Q130 128 155 135 C186 132 158 63 209 62 Q222 61 228 73 L267 69 L229 84 C192 70 220 167 167 171 Q148 186 118 176 L61 255 M117 157 Q67 140 48 69 Q104 110 146 79 L151 135 M159 171 Q220 150 244 101 Q249 187 180 231 Q183 192 140 181");
+    etch("M210 71 L216 72 M49 239 L112 170 M194 76 Q185 111 195 122 M159 151 Q138 152 123 166");
+    for(let j=0;j<6;j++){
+      fine.moveTo(64+j*15,91+j*2);fine.quadraticCurveTo(83+j*12,120,119+j*5,147-j*3);
+      fine.moveTo(231-j*8,127+j*17);fine.quadraticCurveTo(216-j*6,163+j*6,168-j*3,173+j*2);
+    }
+  }else if(id===14){
+    cut("M39 256 Q88 167 166 142 L244 58 M118 167 Q66 159 63 96 Q122 104 118 167 M162 145 Q222 117 237 166 Q195 190 162 145 M180 124 Q134 87 180 52 Q211 94 180 124");
+    etch("M71 107 L118 166 M168 145 L224 159 M180 63 V128");
+  }else if(id===15){
+    cut("M152 105 Q96 73 30 93 L36 211 Q99 198 152 231 Q205 198 268 211 L274 93 Q208 73 152 105 V231 M23 116 L22 228 Q95 212 152 245 Q210 212 282 228 L281 110 M92 212 L85 263 L105 250 L118 265 L122 218");
+    for(let i=0;i<5;i++){
+      const y=111+i*17;
+      fine.moveTo(59,y);fine.quadraticCurveTo(99,y-6,129,y+9);
+      fine.moveTo(174,y+9);fine.quadraticCurveTo(205,y-6,249,y);
+    }
+  }
+}
+function carvingRibs(q,id,w,h,extended=false){
+  if(typeof Path2D==="undefined"||!Path2D.prototype.addPath)return null;
+  const original=id===1||id===4||id===8||id===12;
+  if(!original&&(!extended||id>=16||(id===9&&typeof DOMMatrix==="undefined")))return null;
+  const path=new Path2D(),fine=new Path2D(),pocket=new Path2D();
   const ellipse=(p,x,y,a,b,angle=0,start=0,end=2*Math.PI)=>{
     p.moveTo(x+Math.cos(angle)*a*Math.cos(start)-Math.sin(angle)*b*Math.sin(start),
              y+Math.sin(angle)*a*Math.cos(start)+Math.cos(angle)*b*Math.sin(start));
     p.ellipse(x,y,a,b,angle,start,end);
   };
-  if(id===12){
+  if(!original)traceHallCut(id,path,fine,pocket,ellipse);
+  else if(id===12){
     // The pinions share a shoulder and taper out individually.
     path.moveTo(27,210);path.bezierCurveTo(66,146,80,104,139,90);
     path.bezierCurveTo(196,76,239,65,289,22);
@@ -4396,7 +4500,8 @@ function carvingRibs(q,id,w,h){
     for(const r of [91,99])ellipse(fine,184,93,r,r,0,2.79,4.65);
   }
   q.save();q.scale(w/304,h/304);q.fillStyle="#000";q.fillRect(0,0,304,304);q.lineCap="round";q.lineJoin="round";
-  for(const [line,size] of [[path,1],[fine,.57]]){
+  if(extended){q.fillStyle="#222";q.fill(pocket)}
+  for(const [line,size] of [[path,1],[fine,extended ? .62 : .57]]){
     for(const [width,tone] of [[6.4,18],[5.1,63],[3.8,111],[2.45,176],[1.08,251]]){
       q.strokeStyle="rgb("+tone+","+tone+","+tone+")";q.lineWidth=width*size;q.stroke(line);
     }
@@ -4407,14 +4512,17 @@ function carvingRibs(q,id,w,h){
 // Cut each motif below the polished plane. Height is measured in panel
 // pixels; zero is intact stone. Scratch arrays are shared across panels.
 let floorHeights;
-function temperPanel(q,w,h,id,sx,sy,accent=false){
+function temperPanel(q,w,h,id,sx,sy,accent=false,guide=null){
   let pic;
-  try{pic=q.getImageData(0,0,w,h)}catch{return false}
+  try{pic=guide?q.createImageData(w,h):q.getImageData(0,0,w,h)}catch{return false}
   const a=pic.data,size=w*h;
   const res=w/304;
-  if(!floorHeights||floorHeights.lum.length<size){
-    floorHeights={lum:new Uint8Array(size),H:new Float32Array(size),
-      field:new Float32Array(size),dist:new Float32Array(size)};
+  floorHeights??={};
+  if(!(floorHeights.H?.length>=size))floorHeights.H=new Float32Array(size);
+  if(!guide&&!(floorHeights.lum?.length>=size)){
+    floorHeights.lum=new Uint8Array(size);
+    floorHeights.field=new Float32Array(size);
+    floorHeights.dist=new Float32Array(size);
   }
   const {lum,H,field,dist}=floorHeights;
   const wet=id===8||id===9,seal=id===16,metal=id===2||id===11||id===12||seal;
@@ -4423,22 +4531,28 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
   // Broad, low-contrast subjects lose their silhouette in the window shafts.
   const faint=accent&&(id===0||id===2||id===3||id===5||id===9||id===13);
   const gain=faint ? .78 : .58,peak=faint ? 51 : 36;
-  H.fill(0,0,size);field.fill(-95,0,size);dist.fill(8*res,0,size);
-  // Recover continuous shapes instead of embossing every bright grain
-  // of the reference. A wider first pass removes isolated specks.
-  for(let i=0,k=0;i<size;i++,k+=4){
-    const r=a[k],g=a[k+1],b=a[k+2];
-    const c=Math.max(r,g,b)-Math.min(r,g,b);
-    lum[i]=Math.min(255,(r*3+g*6+b)*.1+c*(id===1||id===4||id===10 ? .57 : .27));
+  H.fill(0,0,size);
+  // Native paths supply depth directly. Skip colour analysis and the
+  // distance sweep, keeping the work bounded on high-density phones.
+  if(!guide){
+    field.fill(-95,0,size);dist.fill(8*res,0,size);
+    H.fill(0,0,size);field.fill(-95,0,size);dist.fill(8*res,0,size);
+    // Recover continuous shapes instead of embossing every bright grain
+    // of the reference. A wider first pass removes isolated specks.
+    for(let i=0,k=0;i<size;i++,k+=4){
+      const r=a[k],g=a[k+1],b=a[k+2];
+      const c=Math.max(r,g,b)-Math.min(r,g,b);
+      lum[i]=Math.min(255,(r*3+g*6+b)*.1+c*(id===1||id===4||id===10 ? .57 : .27));
+    }
+    for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
+      const i=y*w+x;
+      const near=lum[i-1]+lum[i+1]+lum[i-w]+lum[i+w];
+      const diagonals=lum[i-w-1]+lum[i-w+1]+lum[i+w-1]+lum[i+w+1];
+      const far=lum[i-3]+lum[i+3]+lum[i-3*w]+lum[i+3*w];
+      field[i]=(lum[i]*4+near*2+diagonals+far)*.05-threshold;
+    }
   }
-  for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
-    const i=y*w+x;
-    const near=lum[i-1]+lum[i+1]+lum[i-w]+lum[i+w];
-    const diagonals=lum[i-w-1]+lum[i-w+1]+lum[i+w-1]+lum[i+w+1];
-    const far=lum[i-3]+lum[i+3]+lum[i-3*w]+lum[i+3*w];
-    field[i]=(lum[i]*4+near*2+diagonals+far)*.05-threshold;
-  }
-  const ribs=carvingRibs(q,id,w,h);
+  const ribs=guide||carvingRibs(q,id,w,h);
   if(!ribs){
     // Subpixel contour distance, then a pair of chamfer sweeps. The cutting
     // tool has constant width even where the original contrast varies.
@@ -4470,6 +4584,16 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
     const erosion=wear(x/(47*res)+9,y/(47*res)+11)+.47*wear(x/(11*res),y/(11*res));
     const edge=clamp((1-d)*6,0,1);
     const strength=edge*(seal?1:clamp((.87-d)*2.95+erosion*.91,0,1));
+    if(guide){
+      // A tiny chipped shoulder and a broad worn recess. The bottom of
+      // the groove retains the slab colour, including where a joint crosses.
+      const groove=guide[4*i]/255;
+      const tooth=chips[(x+37*y)&1023];
+      const lip=groove*(1-groove)*4;
+      const wear=clamp(.91+erosion*.3+tooth*.065,.62,1.08);
+      H[i]=-strength*res*(depth*groove*wear+lip*(.13+.29*tooth));
+      continue;
+    }
     const f=field[i],s=(f>0?dist[i]:-dist[i])/res;
     if(ribs){
       const groove=ribs[4*i]/255;
@@ -4521,7 +4645,7 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
     const spec=clamp((half-.922)*12.8,0,1);
     const sheen=spec*spec*(metal?73:wet?67:58)*(1-shadow);
     const rim=ribs&&z>-.8*res?Math.max(0,slope)*(1-shadow)*32:0;
-    const bounce=accent&&z<0 ? field[i]*(1-.92*shadow) : 0;
+    const bounce=guide ? clamp(slope*30,0,19)*(1-shadow) : accent&&z<0 ? field[i]*(1-.92*shadow) : 0;
     const response=diffuse*198-shadow*70-30*cavity+z*7+sheen+rim+bounce;
     if(response<0){
       a[k]=5;a[k+1]=6;a[k+2]=10;a[k+3]=Math.min(232,-response*1.52);
@@ -4533,12 +4657,15 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
   q.putImageData(pic,0,0);
   return true;
 }
-function floorPanel(atlas,id,sx,sy,side,accent){
+function floorPanel(atlas,id,sx,sy,side,extended){
   const x=Math.round(sx*2),y=Math.round(sy*2);
-  return scenicPlate("floor-panel-"+id+"-"+x+"-"+y+"-"+side,side,side,(q,w,h)=>{
-    const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
-    q.drawImage(atlas,u,v,303,303,0,0,w,h);
-    if(!temperPanel(q,w,h,id,x*.5,y*.5,accent))q.clearRect(0,0,w,h);
+  return scenicPlate("floor-panel-"+id+"-"+x+"-"+y+"-"+side+"-"+extended,side,side,(q,w,h)=>{
+    const guide=extended?carvingRibs(q,id,w,h,true):null;
+    if(!guide){
+      const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
+      q.drawImage(atlas,u,v,303,303,0,0,w,h);
+    }
+    if(!temperPanel(q,w,h,id,x*.5,y*.5,extended,guide))q.clearRect(0,0,w,h);
   },true);
 }
 function roomCuts(n,level,atlas,density){
@@ -4546,11 +4673,11 @@ function roomCuts(n,level,atlas,density){
   const lay=(id,x,y,width,height,angle,opacity)=>{
     const ca=Math.cos(angle),sa=Math.sin(angle),w=Math.abs(width),h=Math.abs(height);
     const vector=id===1||id===4||id===8||id===12;
-    const cap=touchUI?(slowMobile||terrainReduced?304:vector?608:448):vector?768:544;
-    const side=clamp(8*Math.ceil(Math.max(w,h)*density/8),304,cap);
-    const accent=level>0&&!vector;
-    const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(width),(ca+sa)*Math.sign(height),side,accent);
-    const reflectance=level===0 ? .27 : vector ? .295 : .34;
+    const extended=level>0;
+    const cap=touchUI?(slowMobile||terrainReduced?304:extended?640:vector?608:448):extended?832:vector?768:544;
+    const side=clamp(8*Math.ceil(Math.max(w,h)*density*(extended?1.18:1)/8),304,cap);
+    const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(width),(ca+sa)*Math.sign(height),side,extended);
+    const reflectance=extended ? (vector ? .32 : .36) : .27;
     if(tile)cuts.push({tile,x,y,width,height,angle,reflectance,opacity:Math.min(1,opacity*1.16),
       rx:(Math.abs(ca)*w+Math.abs(sa)*h)*.5,ry:(Math.abs(sa)*w+Math.abs(ca)*h)*.5});
   };
@@ -4638,7 +4765,8 @@ function paintReliefs(p,atlas,level,map,density){
   if(!seal)return false;
   for(const n of map.nodes)if(hasSeal(n)){
     const d=n.form==="landing"?413:452;
-    const side=clamp(8*Math.ceil(452*density/8),304,touchUI?432:528);
+    const cap=level===0||slowMobile||terrainReduced?(touchUI?432:528):(touchUI?480:624);
+    const side=clamp(8*Math.ceil(452*density/8),304,cap);
     const carving=scenicPlate("seal-cut-"+n.flip,side,side,(q,w,h)=>{
       const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
       q.drawImage(atlas,u,v,414,414,0,0,w,h);
@@ -4648,12 +4776,12 @@ function paintReliefs(p,atlas,level,map,density){
     const opacity=n.form==="landing" ? .95 : level===0 ? .48 : .54;
     p.globalAlpha=opacity*.39;
     p.globalCompositeOperation="overlay";p.drawImage(seal,-d/2,-d/2,d,d);
-    p.globalAlpha=opacity*[.36,.275,.34,.315,.265,.345,.325][level];
+    p.globalAlpha=opacity*[.36,.25,.31,.29,.24,.32,.30][level];
     p.globalCompositeOperation="lighter";p.drawImage(seal,-d/2,-d/2,d,d);
     if(carving){
       p.globalAlpha=opacity;p.globalCompositeOperation="overlay";
       p.drawImage(carving,-d/2,-d/2,d,d);
-      p.globalAlpha=.42*opacity;p.globalCompositeOperation="source-over";
+      p.globalAlpha=(level===0 ? .42 : .49)*opacity;p.globalCompositeOperation="source-over";
       p.drawImage(carving,-d/2,-d/2,d,d);
     }
     p.restore();
