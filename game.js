@@ -1490,7 +1490,12 @@ function paintLandscape(pen,map,level,img){
   const bottom=Math.max(...map.nodes.map(n=>n.bottom))*TILE;
   const h=bottom+3*TILE;
   pen.fillStyle=img?"#0d0b16":stoneColors[level];pen.fillRect(0,0,WORLD_W,WORLD_H);
-  if(img){
+  if(img&&level===0){
+    // The centre of the old arena depicts the bell. Use bare stone even
+    // while the full lighting and carved floor are still being prepared.
+    const [l,t,r,b]=floorSamples[0],w=img.width,h=img.height;
+    pen.drawImage(img,l*w,t*h,(r-l)*w,(b-t)*h,0,0,WORLD_W,WORLD_H);
+  }else if(img){
     // Map each part of the painting once. Keep distant landmarks in the perimeter
     // while letting the unbroken central surface cover the entire playable height.
     const rim=[[.052,.105,.07],[.083,.225,.12],[.069,.20,.109],[.066,.22,.079],
@@ -1867,22 +1872,25 @@ function masonryAtlas(){
 // the walkable material. The world-space period is the distance between halls;
 // its joins fall outside the rooms and continue across their thresholds.
 const floorSamples=[
-  [.272,.117,.728,.831], [.151,.212,.853,.865], [.185,.229,.826,.846],
+  [.064,.14,.300,.848], [.151,.212,.853,.865], [.185,.229,.826,.846],
   [.145,.190,.859,.922], [.157,.212,.847,.884], [.172,.200,.826,.784],
   [.181,.215,.808,.743]
 ];
+// On floor one only the plain western aisle is free of the old roundel.
+function courseSpan(level){return (level===0?8.5:17)*TILE}
 function* paveWorld(p,img,level,area,map){
-  const origin=map.nodes[0],w=17*TILE;
+  const origin=map.nodes[0],w=courseSpan(level);
   const h=(level>=1&&level<=4?7:14)*TILE;
   const [l,t,r,b]=floorSamples[level],iw=img.naturalWidth,ih=img.naturalHeight;
   const x0=origin.x-w*.5,y0=origin.y-h*.5;
-  p.fillStyle="#10111a";p.fillRect(area.left,area.top,area.right-area.left,area.bottom-area.top);
+  p.fillStyle=level===0?"#242328":"#10111a";p.fillRect(area.left,area.top,area.right-area.left,area.bottom-area.top);
   p.imageSmoothingEnabled=true;
   const firstX=Math.floor((area.left-x0)/w),lastX=Math.floor((area.right-x0)/w);
   for(let j=Math.floor((area.top-y0)/h);y0+j*h<area.bottom;j++){
     for(let i=firstX;i<=lastX;i++){
       const sx=i%2?-1:1,sy=j%2?-1:1;
       p.save();p.translate(x0+(i+.5)*w,y0+(j+.5)*h);p.scale(sx,sy);
+      if(level===0)p.globalAlpha=.54;
       // The crop is reflected across a matching edge rather than reset at a door.
       p.drawImage(img,l*iw,t*ih,(r-l)*iw,(b-t)*ih,-w/2-.5,-h/2-.5,w+1,h+1);
       p.restore();
@@ -1928,7 +1936,7 @@ function* layFlagstones(p,map,level,craft,density){
       for(let tx=Math.max(0,Math.floor((i-1)*dx/TILE));tx<=right;tx++)
         if(map.cells[tileIndex(tx,ty)]){visible=true;break}
     const room=map.nodes.find(n=>Math.abs(n.x-x)<(n.right-n.left)*TILE*.5+32&&Math.abs(n.y-y)<(n.bottom-n.top)*TILE*.5+32);
-    const strength=room&&hasSeal(room) ? .23+.47*clamp((Math.hypot(room.x-x,room.y-y)-100)/178,0,1):.95;
+    const strength=room&&usesRoundel(room,level) ? .23+.47*clamp((Math.hypot(room.x-x,room.y-y)-100)/178,0,1):.95;
     const block={a,b,room,w,x,y,h,rise:rnd(),tone:rnd(),visible,sign:room?.flip||1,strength};
     blocks.push(block);
     for(let r=0;r<h;r++)for(let s=0;s<w;s++)grid[k+r*cols+s]=block;
@@ -1938,7 +1946,7 @@ function* layFlagstones(p,map,level,craft,density){
   const resume=()=>{p.save();p.lineJoin="round";p.lineCap="round"};
   const corner=k=>p.lineTo(vertices[k].x,vertices[k].y);
   for(const n of [...map.nodes,null]){
-    const relief=craft&&n&&!hasSeal(n)?roomCuts(n,level,craft,density):null;
+    const relief=craft&&n&&!usesRoundel(n,level)?roomCuts(n,level,craft,density):null;
     resume();
     for(const {a,b,w,h,x,y,tone,rise,visible,room,sign,strength} of blocks){
       if(!visible||(room||null)!==n)continue;
@@ -2111,6 +2119,7 @@ function reliefAtlas(){
 }
 let reliefLevel=-1,reliefDensity=0;
 function hasSeal(n){return n.form==="landing"||n.form==="nave"}
+function usesRoundel(n,level){return n.form==="landing"||(level!==0&&n.form==="nave")}
 // The atlas supplies relief information for the stonework.
 function floorcraftAtlas(){
   const a=art.floorcraft;
@@ -2119,14 +2128,20 @@ function floorcraftAtlas(){
 // Guide long cuts by the actual motif. Their centre lines describe the
 // route of the tool; only the depth profile is used on the floor.
 function carvingRibs(q,id,w,h){
-  if(typeof Path2D==="undefined"||!Path2D.prototype.addPath||(id!==1&&id!==4&&id!==8&&id!==12))return null;
+  if(typeof Path2D==="undefined"||!Path2D.prototype.addPath||(id!==1&&id!==4&&id!==8&&id!==12&&id!==17))return null;
   const path=new Path2D(),fine=new Path2D();
   const ellipse=(p,x,y,a,b,angle=0,start=0,end=2*Math.PI)=>{
     p.moveTo(x+Math.cos(angle)*a*Math.cos(start)-Math.sin(angle)*b*Math.sin(start),
              y+Math.sin(angle)*a*Math.cos(start)+Math.cos(angle)*b*Math.sin(start));
     p.ellipse(x,y,a,b,angle,start,end);
   };
-  if(id===12){
+  if(id===17){
+    // First-floor exit: a hanging bell in a tall, double lancet.
+    path.addPath(new Path2D("M69 241 V144 Q69 83 152 21 Q235 83 235 144 V241 M58 241 H93 M211 241 H246 M152 32 V75 L165 88 L152 101 L139 88 L152 75"));
+    fine.addPath(new Path2D("M82 236 V146 Q82 93 152 38 Q222 93 222 146 V236 M51 225 V146 L60 110 L69 146 M253 225 V146 L244 110 L235 146 M47 225 H80 M224 225 H257 M62 251 H106 L125 270 M242 251 H198 L179 270"));
+    path.addPath(new Path2D("M96 198 C121 172 103 109 152 104 C201 109 183 172 208 198 L209 208 Q152 221 95 208 Z M139 216 L152 239 L165 216 M152 245 V277"));
+    fine.addPath(new Path2D("M98 197 Q152 209 206 197 M111 179 Q152 188 193 179 M119 139 Q152 148 185 139 M123 128 Q152 137 181 128 M140 113 Q129 126 126 175 M164 113 Q175 126 178 175 M152 146 L163 162 L152 178 L141 162 Z"));
+  }else if(id===12){
     // The pinions share a shoulder and taper out individually.
     path.moveTo(27,210);path.bezierCurveTo(66,146,80,104,139,90);
     path.bezierCurveTo(196,76,239,65,289,22);
@@ -2213,7 +2228,7 @@ function temperPanel(q,w,h,id,sx,sy){
   const {lum,H,field,dist}=floorHeights;
   const wet=id===8||id===9,seal=id===16,metal=id===2||id===11||id===12||seal;
   const round=seal||id===11||id===5||id===1;
-  const threshold=[131,142,94,110,105,171,146,105,89,109,110,119,125,135,139,148,87][id];
+  const threshold=[131,142,94,110,105,171,146,105,89,109,110,119,125,135,139,148,87,114][id];
   H.fill(0,0,size);field.fill(-95,0,size);dist.fill(8*res,0,size);
   // Recover continuous shapes instead of embossing every bright grain
   // of the reference. A wider first pass removes isolated specks.
@@ -2323,7 +2338,8 @@ function floorPanel(atlas,id,sx,sy,side){
   const x=Math.round(sx*2),y=Math.round(sy*2);
   return scenicPlate("floor-panel-"+id+"-"+x+"-"+y+"-"+side,side,side,(q,w,h)=>{
     const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
-    q.drawImage(atlas,u,v,303,303,0,0,w,h);
+    if(id===17){q.fillStyle="#727272";q.fillRect(0,0,w,h)}
+    else q.drawImage(atlas,u,v,303,303,0,0,w,h);
     if(!temperPanel(q,w,h,id,x*.5,y*.5))q.clearRect(0,0,w,h);
   },true);
 }
@@ -2331,7 +2347,7 @@ function roomCuts(n,level,atlas,density){
   const cuts=[],turn=level%2,shift=(n.slot+level)%3-1;
   const lay=(id,x,y,width,height,angle,opacity)=>{
     const ca=Math.cos(angle),sa=Math.sin(angle),w=Math.abs(width),h=Math.abs(height);
-    const vector=id===1||id===4||id===8||id===12;
+    const vector=id===1||id===4||id===8||id===12||id===17;
     const cap=touchUI?(slowMobile||terrainReduced?304:vector?608:448):vector?768:544;
     const side=clamp(8*Math.ceil(Math.max(w,h)*density/8),304,cap);
     const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(width),(ca+sa)*Math.sign(height),side);
@@ -2339,6 +2355,9 @@ function roomCuts(n,level,atlas,density){
       rx:(Math.abs(ca)*w+Math.abs(sa)*h)*.5,ry:(Math.abs(sa)*w+Math.abs(ca)*h)*.5});
   };
   switch(n.form){
+    case "nave":
+      lay(17,0,-8,423,510,0,.85);
+      break;
     case "cloister":
       if(turn){
         // A broken acanthus frieze turns around opposing column bases.
@@ -2375,7 +2394,11 @@ function roomCuts(n,level,atlas,density){
       }
       break;
     case "archives":
-      if(turn){
+      if(level===0){
+        // A frayed runner and open folios sit beside the line of stacks.
+        lay(10,110,15,323,490,-.04,.78);
+        lay(15,-107,-105,236,198,-.22,.82);
+      }else if(turn){
         lay(10,69,-37,472,440,-.13+shift*.1,.78);
         lay(15,-60,130,188,170,.24,.8);
       }else{
@@ -2420,7 +2443,7 @@ function paintReliefs(p,atlas,level,map,density){
     q.globalCompositeOperation="destination-in";q.fillStyle=fade;q.fillRect(0,0,w,h);
   });
   if(!seal)return false;
-  for(const n of map.nodes)if(hasSeal(n)){
+  for(const n of map.nodes)if(usesRoundel(n,level)){
     const d=n.form==="landing"?413:452;
     const side=clamp(8*Math.ceil(452*density/8),304,touchUI?432:528);
     const carving=scenicPlate("seal-cut-"+n.flip,side,side,(q,w,h)=>{
@@ -2557,7 +2580,7 @@ function drawVaultInterior(){
   // Continue the actual paving courses through broken edges and into the
   // side aisles. Keep outer stone dark enough to identify the play area.
   if(material?.naturalWidth){
-    const w=17*TILE,h=(stage>=1&&stage<=4?7:14)*TILE;
+    const w=courseSpan(stage),h=(stage>=1&&stage<=4?7:14)*TILE;
     const [l,u,r,b]=floorSamples[stage],iw=material.naturalWidth,ih=material.naturalHeight;
     const left=Math.floor((camera.x-16-o.x)/w+.5),top=Math.floor((camera.y-16-o.y)/h+.5);
     ctx.globalAlpha=.47;
@@ -2820,7 +2843,7 @@ function* paintMaze(map,level,img,density,stone,relief,craft){
     paintBank(pen,level,banks[i]);
     if(touchUI&&i%7===6)yield;
   }
-  for(const node of map.nodes){paintRoomFeatures(pen,map,level,color,[node],sculpted);yield}
+  for(const node of map.nodes){paintRoomFeatures(pen,map,level,color,[node],level===0||sculpted);yield}
 
   yield* paintEntrances(pen,map,color);
   return !pen.isContextLost?.();
@@ -4292,7 +4315,7 @@ function drawChamber(){
     const color=chambers[node.kind].color, size=node.kind==="gate"?80:58;
     const mosaic=node.form==="landing"||node.form==="nave"||node.form==="cloister";
     glow(x,y,140,color+(mosaic?"14":"24"));
-    if(!mosaic){circle(x,y,size,color+"60",1.5);circle(x,y,size*.74,color+"52",1)}
+    if(stage!==0&&!mosaic){circle(x,y,size,color+"60",1.5);circle(x,y,size*.74,color+"52",1)}
     ctx.textAlign="center";ctx.font="700 25px Georgia";ctx.fillStyle=color+"ab";
     if(!sceneryRelief||!floor.sceneryScale||!hasSeal(node))ctx.fillText(chambers[node.kind].icon,x,y+8);
     if(node.cache&&node.done&&!node.claimed){glow(x,y,61,"#a1d2a051");circle(x,y,25,"#a1d2a0",2);ctx.fillStyle="#bce3ac";ctx.fillText("✚",x,y+8)}
