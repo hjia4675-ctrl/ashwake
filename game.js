@@ -1518,7 +1518,7 @@ function paintLandscape(pen,map,level,img){
   pen.fillStyle=level===4?"#10132249":"#0f101721";
   pen.fillRect(0,0,WORLD_W,WORLD_H);
 
-  // Dim only the unwalkable part of the landscape. Span ends never depend on room ownership.
+  // Keep the empty space neutral while the detailed masonry is loading.
   pen.beginPath();
   for(let y=0;y<MAZE_ROWS;y++){
     for(let x=0;x<MAZE_COLS;){
@@ -1528,7 +1528,7 @@ function paintLandscape(pen,map,level,img){
       pen.rect(start*TILE,y*TILE,(x-start)*TILE,TILE);
     }
   }
-  pen.fillStyle="#08091767";pen.fill();
+  pen.fillStyle="#100f17";pen.fill();
 }
 // Collect complete runs, including bends at room entrances. No wall or shadow
 // can cross a walkable tile. The strips share a single coordinate along an edge.
@@ -1553,9 +1553,9 @@ function landscapeBanks(map){
   }
   return banks;
 }
-const bankTones=["#98755c","#6996ba","#8f9c65","#be7952","#b0cadf","#9176be","#b5785d"];
+const parapetTone="#9b836b",lanternTone="#e9aa67";
 function paintBank(pen,level,bank){
-  const {x,y,side,len}=bank,stone=bankTones[level],c=spiritColors[level];
+  const {x,y,side,len}=bank,stone=parapetTone,c=lanternTone;
   const high=side===0,depth=high?42:side===2?14:23;
   pen.save();pen.translate(x,y);pen.rotate(side*PI/2);
   const shade=pen.createLinearGradient(0,-depth-35,0,high?61:33);
@@ -1975,150 +1975,180 @@ function paintReliefs(p,atlas,level,map){
   return true;
 }
 
-// An open arcade between the player and the far skyline. The span follows
-// its own depth plane. Its feet project toward the vanishing point below.
-function abyssBay(p,w,h){
+// The rooms sit above one clock tower shaft. Courses use the room lattice in
+// world units. No horizon, floor-dependent tint, camera scale or parallax.
+const vaultSpan=17*TILE/2,vaultRise=14*TILE;
+function lowerArcade(p,w,h){
   const a=masonryAtlas();
-  p.save();
-  p.beginPath();p.moveTo(0,85);p.lineTo(w,85);p.lineTo(w,306);
-  p.bezierCurveTo(183,230,172,172,104,137);p.bezierCurveTo(42,165,23,234,18,306);p.lineTo(0,306);p.closePath();p.clip();
-  p.drawImage(a,672,48,184,324,0,85,w,235);
-  p.fillStyle="#0a0a188e";p.fillRect(0,85,w,235);
+  p.fillStyle="#100f16";p.fillRect(0,0,w,h);
+  // A recessed storey behind the load-bearing arch. The upper and lower
+  // galleries share the same sill, with their own pools of lamplight.
+  for(const y of [0,364]){
+    for(let i=0;i<4;i++){
+      const x=i*w/4;
+      p.drawImage(a,665+i%3*183,7,183,602,x,y,w/4+1,364);
+    }
+    const depth=p.createLinearGradient(0,y,0,y+364);
+    depth.addColorStop(0,"#06050bfc");depth.addColorStop(.43,"#15152490");
+    depth.addColorStop(.85,"#251f2a93");depth.addColorStop(1,"#100e18da");
+    p.fillStyle=depth;p.fillRect(0,y,w,364);
+    for(const i of y?[1,3]:[0,2]){
+      const x=(i+.58)*w/4,cy=y+273;
+      const flare=p.createRadialGradient(x,cy,2,x,cy,108);
+      flare.addColorStop(0,"#ffd48fac");flare.addColorStop(.09,"#fa923750");
+      flare.addColorStop(.37,"#df7c3424");flare.addColorStop(1,"#bd502500");
+      p.fillStyle=flare;p.fillRect(x-108,cy-108,216,216);
+      for(const j of [-1,0,1]){
+        p.fillStyle=j?"#ce763f":"#ffd796";p.fillRect(x+4*j-1,cy-7+Math.abs(j)*3,2,9-Math.abs(j)*3);
+      }
+    }
+    // The underside of the gallery recedes behind its projecting lip.
+    p.drawImage(a,633,1110,612,134,0,y+320,w,44);
+    p.drawImage(a,645,866,588,97,0,y+312,w,16);
+    p.fillStyle="#100f19a4";p.fillRect(0,y+312,w,52);
+    const sill=p.createLinearGradient(0,y+326,0,y+364);
+    sill.addColorStop(0,"#0d0910ae");sill.addColorStop(.29,"#00000000");sill.addColorStop(1,"#08070df8");
+    p.fillStyle=sill;p.fillRect(0,y+326,w,38);
+  }
+  // Warm reflected light between the two rows of arches.
+  const air=p.createRadialGradient(233,384,3,233,384,231);
+  air.addColorStop(0,"#e39a5442");air.addColorStop(.48,"#9b593733");air.addColorStop(1,"#6e433300");
+  p.fillStyle=air;p.fillRect(0,132,w,490);
+  const shade=p.createRadialGradient(w/2,339,80,w/2,339,315);
+  shade.addColorStop(0,"#100e1800");shade.addColorStop(.6,"#0b0a1645");shade.addColorStop(1,"#070610e6");
+  p.fillStyle=shade;p.fillRect(0,0,w,h);
+  // Build both jambs and the pointed archivolt around an open core.
+  p.save();p.translate(w/2,0);
+  const arch=()=>{
+    p.beginPath();p.moveTo(-182,h);p.lineTo(-182,308);
+    p.bezierCurveTo(-182,171,-85,91,0,50);
+    p.bezierCurveTo(85,91,182,171,182,308);p.lineTo(182,h);
+  };
+  arch();
+  for(const [thick,col] of [[98,"#06050b61"],[73,"#08081190"],[51,"#080711e5"]]){
+    p.strokeStyle=col;p.lineWidth=thick;p.stroke();
+  }
+  p.save();arch();p.lineTo(w/2,h);p.lineTo(w/2,0);p.lineTo(-w/2,0);p.lineTo(-w/2,h);p.closePath();p.clip();
+  for(let i=0;i<3;i++)p.drawImage(a,1,4,622,610,-w/2,i*248,w,249);
+  p.fillStyle="#0e0b16a3";p.fillRect(-w/2,0,w,h);p.restore();
+  arch();
+  for(const [thick,col] of [[40,"#090810"],[36,"#494047"],[33,"#191720"],[23,"#373038"],[20,"#231e26"],[13,"#100e16"],[4,"#504143"]]){
+    p.strokeStyle=col;p.lineWidth=thick;p.stroke();
+  }
+  p.setLineDash([2,25]);p.strokeStyle="#0a080dbe";p.lineWidth=36;p.stroke();p.setLineDash([]);
+  for(const side of [-1,1]){
+    p.save();p.scale(side,1);
+    p.drawImage(a,818,9,61,582,167,270,54,h-270);
+    p.drawImage(a,814,92,70,96,156,265,65,73);
+    p.fillStyle="#0e0d187d";p.fillRect(156,265,65,h-265);
+    p.restore();
+  }
+  p.drawImage(a,823,95,54,88,-21,16,42,65);
   p.restore();
-  p.drawImage(a,653,870,576,87,0,76,w,37);
-  p.fillStyle="#100d19bf";p.fillRect(0,111,w,5);
-  for(let i=1;i<8;i++){
-    p.fillStyle="#1b1520";p.fillRect(i*26,67,4,16);
-  }
-  p.fillStyle="#312829";p.fillRect(0,68,w,4);
-  p.fillStyle="#e9c49d";p.fillRect(0,69,w,1);
-  p.drawImage(a,818,3,62,614,0,59,47,456);
-  p.drawImage(a,131,12,46,133,4,36,37,37);
-  p.beginPath();p.moveTo(0,44);p.lineTo(23,0);p.lineTo(45,44);p.fillStyle="#110d18";p.fill();
-  p.beginPath();p.moveTo(23,0);p.lineTo(27,40);p.lineTo(45,44);p.fillStyle="#8f705e";p.fill();
-  p.fillStyle="#171323";p.fillRect(16,48,12,19);
-  p.fillStyle="#ffe3a3";p.fillRect(21,50,3,13);
-  const veil=p.createLinearGradient(0,60,0,h);
-  veil.addColorStop(0,"#000");veil.addColorStop(.34,"#000d");veil.addColorStop(1,"#0000");
-  p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
+  const fall=p.createLinearGradient(0,0,0,h);
+  fall.addColorStop(0,"#09080ffb");fall.addColorStop(.16,"#100c162d");fall.addColorStop(.57,"#19162518");
+  fall.addColorStop(.8,"#100f19a2");fall.addColorStop(1,"#09080ffb");
+  p.fillStyle=fall;p.fillRect(0,0,w,h);
 }
-function underCroft(flip){
-  const arch=scenicPlate("abyss-bay",208,520,abyssBay);
-  if(!arch)return;
-  const px=smallMotion?WORLD_W/2:flip?WORLD_W-camera.x-W/2:camera.x+W/2;
-  const py=smallMotion?WORLD_H/2:camera.y+H/2;
-  const lit=skylight[stage],hot=stage===0||stage===3||stage===6;
-  // A separate focal distance keeps vertical shafts from panning with the floor.
-  for(let row=0;row<2;row++){
-    if(slowMobile&&row===0)continue;
-    const z=row?.49:.29,span=row?167:109,slope=(stage%2===row?1:-1)*(row?.31:.19);
-    const y=H*.47+(WORLD_H*.5-py)*z+(row?164:-103)+(px-WORLD_W*.5)*z*slope;
-    const start=((WORLD_W*.5-px)*z+row*107+stage*47)%span;
-    for(let x=start-2*span;x<W+span;x+=span){
-      const v=y+(x-W/2)*slope;
-      if(v< -span*2.4||v>H+span*.54)continue;
-      const lean=(W/2-x)*.00035;
-      ctx.save();ctx.translate(x,v);ctx.transform(1,slope,lean,1,0,0);
-      ctx.globalAlpha=row?.93:.63;
-      ctx.drawImage(arch,0,-span*.39,span+2,span*2.5);
-      if(!slowMobile&&row){
-        ctx.globalCompositeOperation="lighter";
-        glow(span*.11,-span*.13,span*.24,lit+"86");
-        glow(span*.5,span*.97,span*.66,lit+(hot?"49":"2e"));
+function windingFrame(p,w,h){
+  const a=masonryAtlas(),cx=w/2;
+  // A recessed light behind the mechanism picks out the tooth profiles.
+  const burn=p.createRadialGradient(cx+27,335,8,cx+27,335,168);
+  burn.addColorStop(0,"#fcb75363");burn.addColorStop(.36,"#c5793b4b");burn.addColorStop(1,"#bb633500");
+  p.fillStyle=burn;p.fillRect(0,164,w,345);
+  // A fixed vertical bearing and paired iron hoist chains.
+  for(let i=0;i<2;i++)p.drawImage(a,818,12,61,579,cx-27,i*h/2,54,h/2+1);
+  p.fillStyle="#110c15b4";p.fillRect(cx-27,0,54,h);
+  for(const y of [0,h/2]){
+    p.drawImage(a,817,103,62,87,cx-33,y,66,66);
+    p.fillStyle="#110c158a";p.fillRect(cx-33,y,66,66);
+  }
+  for(const x of [cx-116,cx+116]){
+    p.fillStyle="#06050b";p.fillRect(x-3,0,6,h);
+    for(let y=0;y<h;y+=14){
+      p.beginPath();p.ellipse(x,y+7,3.8,6.4,0,0,TAU);
+      p.strokeStyle="#08060c";p.lineWidth=4;p.stroke();
+      p.strokeStyle="#44343a";p.lineWidth=1.7;p.stroke();
+      p.fillStyle="#917052";p.fillRect(x-4,y+4,1,4);
+      p.fillStyle="#100c14";p.fillRect(x-1,y+10,3,8);
+    }
+  }
+}
+function bronzeBearing(p,w,h){
+  p.translate(w/2,h/2);
+  const steel=p.createLinearGradient(-19,-29,14,27);
+  ["#4d3525","#d1a06a","#5e4131","#332328","#8b6446","#2a1c1d"].forEach((c,i)=>steel.addColorStop(i/5,c));
+  const disk=(r,style)=>{
+    p.beginPath();p.arc(0,0,r,0,TAU);p.fillStyle=style;p.fill();
+  };
+  disk(27,"#0c0910");disk(24,steel);disk(22,"#160e11");disk(20,steel);disk(13,"#1e1517");
+  for(let i=0;i<8;i++){
+    p.rotate(PI/4);p.fillStyle="#160f13";p.fillRect(15,-2,4,4);
+    p.fillStyle="#b08c60";p.fillRect(15,-2,3,1);
+  }
+  p.beginPath();
+  for(let i=0;i<6;i++)p.lineTo(Math.cos(i*PI/3)*11,Math.sin(i*PI/3)*11);
+  p.closePath();p.fillStyle=steel;p.fill();disk(5,"#291d1a");
+}
+function drawVaultInterior(atlas){
+  ctx.fillStyle="#0d0b13";ctx.fillRect(camera.x-12,camera.y-12,W+24,H+24);
+  const vault=scenicPlate("lower-arcade",442,728,lowerArcade);
+  if(!vault)return;
+  const frame=scenicPlate("windlass",316,728,windingFrame);
+  const gear=scenicPlate("wheel",360,360,forgeWheel);
+  const brass=gear&&scenicPlate("aged-wheel",360,360,(q,w,h)=>{
+    q.drawImage(gear,0,0);
+    q.globalCompositeOperation="source-atop";q.globalAlpha=.38;
+    q.drawImage(atlas,6,4,614,612,0,0,w,h);
+    q.globalAlpha=1;q.fillStyle="#20142265";q.fillRect(0,0,w,h);
+  });
+  const hub=scenicPlate("clock-bearing",64,64,bronzeBearing);
+  const o=floor.nodes[0],t=smallMotion||slowMobile?0:visualTime;
+  const i0=Math.floor((camera.x-o.x-16)/vaultSpan+.5),j0=Math.floor((camera.y-o.y-16)/vaultRise+.5);
+  for(let j=j0;;j++){
+    const y=o.y+(j-.5)*vaultRise;
+    if(y>camera.y+H+16)break;
+    for(let i=i0;;i++){
+      const x=o.x+i*vaultSpan;
+      if(x-vaultSpan/2>camera.x+W+16)break;
+      ctx.drawImage(vault,x-vaultSpan/2,y,vaultSpan+.35,vaultRise+.35);
+      if(!(i&1)||!frame||!brass)continue;
+      // A whole column shares one axis. No change at a north/south seam.
+      const sign=(i&2)?-1:1,cx=x+sign*51,cy=y+312;
+      if(cx+158<camera.x-12||cx-158>camera.x+W+12)continue;
+      ctx.drawImage(frame,cx-158,y,316,vaultRise+.35);
+      if(sign<0){
+        const bell=towerBellPlate();
+        if(bell){
+          ctx.save();ctx.translate(cx,y+59);
+          ctx.rotate(.022*Math.sin(t*.84+j));ctx.globalAlpha=.86;
+          ctx.drawImage(bell,-90,0,180,360);ctx.restore();
+        }
+        continue;
       }
+      if(cy+147<camera.y||cy-147>camera.y+H)continue;
+      ctx.save();ctx.translate(cx,cy);ctx.scale(1,.91);
+      // The rear edge gives the turning rim thickness. Its bearing is fixed.
+      ctx.save();ctx.translate(-4,6);ctx.rotate(t*.075);
+      ctx.globalAlpha=.55;ctx.drawImage(brass,-124,-124,248,248);ctx.restore();
+      ctx.save();ctx.rotate(t*.075);ctx.drawImage(brass,-124,-124,248,248);ctx.restore();
+      if(hub)ctx.drawImage(hub,-25,-25,50,50);
       ctx.restore();
     }
   }
 }
-function distantCity(atlas){
-  // One perspective layer under the cached transparent stonework. Its camera
-  // covers much less ground than the player, with no repeating skyline.
-  const span=Math.max(W+152,H+212);
-  const w=619*W/span,h=619*H/span;
-  const tx=smallMotion?.5:clamp(camera.x/Math.max(1,WORLD_W-W),0,1);
-  const ty=smallMotion?.5:clamp(camera.y/Math.max(1,WORLD_H-H),0,1);
-  const flip=stage%2===1;
-  ctx.save();ctx.translate(camera.x+(flip?W:0),camera.y);
-  if(flip)ctx.scale(-1,1);
-  if(sceneryRelief&&stage!==5&&stage!==0){
-    const fire=stage===0||stage===3||stage===6;
-    const sw=364*W/span,sh=364*H/span;
-    const sx=(fire?445:863)+(364-sw)*(flip?1-tx:tx),sy=863+(364-sh)*ty;
-    ctx.drawImage(sceneryRelief,sx,sy,sw,sh,0,0,W,H);
-    ctx.fillStyle=["#1b0b226e","#04132f58","#09241f7d","#24091245","#1b346251","#29134364","#4e031661"][stage];
-    ctx.fillRect(0,0,W,H);
-  }else{
-    const amber=stage===0&&scenicPlate("sunset-city",619,619,(p,w,h)=>{
-      p.drawImage(atlas,4,631,w,h,0,0,w,h);
-      p.globalCompositeOperation="color";p.fillStyle="#78523b";p.fillRect(0,0,w,h);
-    });
-    ctx.drawImage(amber||atlas,(amber?0:4)+(619-w)*(flip?1-tx:tx),(amber?0:631)+(619-h)*ty,w,h,0,0,W,H);
 
-  }
-  if(!slowMobile){
-    ctx.save();ctx.globalCompositeOperation="lighter";
-    const lit=skylight[stage],fire=stage===0||stage===3||stage===6;
-    for(const u of [.075,.91]){
-      const v=H*(.54+.16*Math.sin(u*11+stage+ty*2.8));
-      glow(W*u,v,H*.53,lit+(fire?"50":"3e"));
-      glow(W*u,v,H*.27,lit+"31");
-    }
-    ctx.restore();
-  }
-  if(!slowMobile){
-    const masks=airMasks(),t=smallMotion?0:visualTime;
-    if(masks?.lit&&masks.cool){
-      ctx.save();ctx.globalCompositeOperation="lighter";
-      const hot=stage===0||stage===3||stage===6;
-      ctx.globalAlpha=hot?.54:.47;
-      for(const side of [-1,1]){
-        const y=(.4+side*.14+.08*Math.sin(t*.25+side*1.9)-ty*.15)*H;
-        const x=(side===1?W:0)+Math.sin(t*.18+stage)*63;
-        ctx.drawImage(hot?masks.lit:masks.cool,x-372,y-126,744,394);
-      }
-      ctx.restore();
-    }
-  }
-  underCroft(flip);
-  if(!slowMobile){
-    const t=smallMotion?0:visualTime,lit=skylight[stage];
-    const s=(stage===3||stage===6);
-    ctx.globalCompositeOperation="lighter";
-    glow(W*(.48+.28*Math.sin(stage+ty*3)),H*.91,H*.74,lit+(s?"44":"25"));
-    for(let i=0;i<(touchUI?10:22);i++){
-      const u=W*((.381966*i+1.2-(flip?1-tx:tx)*.11)%1);
-      const q=(i*.7123+ty*.32+t*(.036+(i%4)*.009))%1;
-      ctx.globalAlpha=.86*Math.sin(q*PI);
-      const v=H*(1-q);
-      if(i%4===0)glow(u,v,13,lit+"92");
-      oval(u,v,1,i%2?1.5:2.2,lit);
-    }
-  }
-  ctx.restore();
-  ctx.fillStyle=["#190c163b","#07265336","#112d2033","#46140855","#43516b31","#29164955","#3908194f"][stage];
-  ctx.fillRect(camera.x,camera.y,W,H);
-}
-// Cut the upper architecture from the same scene as its paving. The sill
-// is shared by the wall and its reflection, even on short staggered spans.
-const wallSample=[
-  [.334,0,.665,.108],[.353,0,.651,.218],[.332,0,.735,.21],
-  [.292,0,.708,.194],[.324,0,.669,.205],[.244,0,.762,.161],[.235,0,.761,.173]
-];
-function galleryWall(img,level){
-  if(!img||img.naturalWidth<950)return null;
-  if(arcSource!==img||arcFloor!==level){
-    for(const key of ["clerestory-front","clerestory-return"])scenicPlates.delete(key);
-    arcSource=img;arcFloor=level;
-  }
-  const [x0,y0,x1,y1]=wallSample[level];
+// The gallery above the playing surface uses the same bays as the
+// undercroft, with the windows reflected across the shared sill.
+function galleryWall(a){
   const panel=scenicPlate("clerestory-front",480,208,(q,w,h)=>{
-    q.drawImage(img,img.naturalWidth*x0,img.naturalHeight*y0,img.naturalWidth*(x1-x0),img.naturalHeight*(y1-y0),0,0,w,h);
+    for(let i=0;i<3;i++)q.drawImage(a,665+183*i,81,183,339,i*160,0,161,h);
     const occlusion=q.createLinearGradient(0,0,0,h);
     occlusion.addColorStop(0,"#04050d9e");occlusion.addColorStop(.32,"#03041100");
     occlusion.addColorStop(.79,"#09051600");occlusion.addColorStop(1,"#070811cd");
     q.fillStyle=occlusion;q.fillRect(0,0,w,h);
-    if(level===0){
-      // Recessed amber lancets in the gatehouse, with the ledge in front.
+    {
+      // Recessed amber lancets behind the foreground parapet.
       for(const dx of [-1,0,1]){
         q.save();q.translate(240+dx*55,190);
         const rise=dx===0?172:135;
@@ -2161,7 +2191,6 @@ function galleryWall(img,level){
   });
   return {panel,mirror};
 }
-let arcSource=null,arcFloor=-1;
 function reflectedArches(p,wall,banks,level){
   if(!wall?.mirror)return;
   p.save();p.globalCompositeOperation="screen";
@@ -2174,7 +2203,7 @@ function reflectedArches(p,wall,banks,level){
   p.restore();
 }
 function retainingWall(p,a,level,bank,facade,wall){
-  const {side,x,y,len}=bank,c=spiritColors[level],rear=side===0,front=side===2;
+  const {side,x,y,len}=bank,c=lanternTone,rear=side===0,front=side===2;
   p.save();
   if(front||rear){
     const start=front?x-len:x;
@@ -2235,13 +2264,13 @@ function retainingWall(p,a,level,bank,facade,wall){
 function coping(p,a,level,{x,y,side,len}){
   const rear=side===0,front=side===2,depth=rear?22:front?33:34;
   const rows=[[634,103],[750,105],[868,107],[989,106],[1108,135]];
-  const row=[2,1,3,0,4,2,1][level];
+  const row=(side+Math.floor((x+y)/TILE))%5;
   p.save();p.translate(x,y);p.rotate(side*PI/2);
   const n=Math.max(1,Math.round(len/157)),width=len/n;
   for(let i=0;i<n;i++){
     const [sy,h]=rows[(row+i+(front?2:0))%5];
     const sw=Math.min(604,Math.round(width*4));
-    const sx=636+((i*139+level*17+side*59)%Math.max(1,605-sw));
+    const sx=636+((i*139+row*17+side*59)%Math.max(1,605-sw));
     const px=i*width;
     p.drawImage(a,sx,sy,sw,h,px-1,-depth,width+2,depth+1);
     if(rear){
@@ -2249,7 +2278,7 @@ function coping(p,a,level,{x,y,side,len}){
       p.drawImage(a,sx,868,sw,107,px-1,-rise-12,width+2,19);
     }
   }
-  p.fillStyle=bankTones[level]+"26";p.fillRect(0,-depth,len,depth);
+  p.fillStyle=parapetTone+"26";p.fillRect(0,-depth,len,depth);
   p.fillStyle="#090610bb";p.fillRect(0,-1,len,3);
   p.fillStyle="#ead7ac83";p.fillRect(0,-depth,len,1.4);
   p.restore();
@@ -2271,7 +2300,7 @@ function stoneContact(p,level,{x,y,side,len}){
       p.beginPath();p.moveTo(dx-s,dy);p.lineTo(dx,dy-s*.89);p.lineTo(dx+s*.9,dy-s*.55);
       p.lineTo(dx+s,dy+s*.46);p.lineTo(dx-s*.32,dy+s*.74);p.closePath();
       p.fillStyle="#100e16b9";p.fill();
-      p.fillStyle=bankTones[level]+"ad";p.fillRect(dx-s*.42,dy-s*.73,s*1.14,1);
+      p.fillStyle=parapetTone+"ad";p.fillRect(dx-s*.42,dy-s*.73,s*1.14,1);
     }
   }
   p.restore();
@@ -2312,11 +2341,11 @@ function capCorners(p,banks,level){
       const x=b.x-b.len+i*span;
       p.beginPath();p.moveTo(x,y);p.quadraticCurveTo(x+span*.5,y+drop*2,x+span,y);
       p.lineWidth=4.6;p.strokeStyle="#080812ec";p.stroke();
-      p.setLineDash?.([3,5]);p.lineWidth=1.6;p.strokeStyle=bankTones[level]+"d1";p.stroke();
+      p.setLineDash?.([3,5]);p.lineWidth=1.6;p.strokeStyle=parapetTone+"d1";p.stroke();
       p.setLineDash?.([]);
       for(const u of [x,x+span]){
         p.beginPath();p.arc(u,y,6,0,TAU);p.fillStyle="#100d14";p.fill();
-        p.strokeStyle=bankTones[level];p.lineWidth=2;p.stroke();
+        p.strokeStyle=parapetTone;p.lineWidth=2;p.stroke();
       }
     }
   }
@@ -2479,7 +2508,7 @@ function* paintMaze(map,level,img,density,stone,relief){
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
   if(sculpted)yield;
   const banks=landscapeBanks(map);
-  const wall=stone&&galleryWall(material,level);
+  const wall=stone&&galleryWall(stone);
   if(material&&stone)polishStone(pen,area,level);
   yield;
   reflectedArches(pen,wall,banks,level);
@@ -2554,7 +2583,7 @@ function drawArena(){
   prepareScenery(floor,stage,img,density);
   if(!sceneryLost&&floor.sceneryScale===density){
     try{
-      if(sceneryStone)distantCity(sceneryStone);
+      if(sceneryStone)drawVaultInterior(sceneryStone);
       ctx.drawImage(scenery,(camera.x-sceneryLeft)*density,(camera.y-sceneryTop)*density,W*density,H*density,camera.x,camera.y,W,H);
       return;
     }catch{
@@ -2566,13 +2595,13 @@ function drawArena(){
 // Mist, window light and falling material belong to the scene. Only
 // small cached light masks are moved. They never sample combat randomness.
 const climate=[
-  {fog:"#ad97bc",sun:"#ffca7a",dust:"#ffce7e",shade:"#100919",wind:13},
-  {fog:"#79d7e5",sun:"#8ee9ff",dust:"#bef9ff",shade:"#020d25",wind:-10},
-  {fog:"#a6c879",sun:"#e0fe94",dust:"#ebffac",shade:"#031515",wind:9},
-  {fog:"#db7650",sun:"#ffac5f",dust:"#ffad48",shade:"#1c0712",wind:-19},
-  {fog:"#c5dcfa",sun:"#c3e5ff",dust:"#e9f8ff",shade:"#0c1432",wind:25},
-  {fog:"#a88ee6",sun:"#d0b1ff",dust:"#fcddff",shade:"#13082a",wind:-7},
-  {fog:"#ab5770",sun:"#ff795d",dust:"#ff985e",shade:"#190419",wind:16}
+  {fog:"#ad97bc",sun:"#ffca7a",dust:"#ffce7e",wind:13},
+  {fog:"#79d7e5",sun:"#8ee9ff",dust:"#bef9ff",wind:-10},
+  {fog:"#a6c879",sun:"#e0fe94",dust:"#ebffac",wind:9},
+  {fog:"#db7650",sun:"#ffac5f",dust:"#ffad48",wind:-19},
+  {fog:"#c5dcfa",sun:"#c3e5ff",dust:"#e9f8ff",wind:25},
+  {fog:"#a88ee6",sun:"#d0b1ff",dust:"#fcddff",wind:-7},
+  {fog:"#ab5770",sun:"#ff795d",dust:"#ff985e",wind:16}
 ];
 let airLevel=-1;
 function mistBank(p,w,h){
@@ -2778,6 +2807,29 @@ function drawFirelight(time,color){
   }
   ctx.restore();
 }
+// Contain themed shafts and mist inside the same runs as the paving.
+// Cache on a weak key so neither saves nor subsequent floors inherit paths.
+const naveMasks=new WeakMap();
+function confineDaylight(map){
+  if(typeof Path2D==="undefined")return;
+  let mask=naveMasks.get(map);
+  if(!mask){
+    mask=new Path2D();
+    for(let y=0;y<MAZE_ROWS;y++){
+      let start=-1;
+      for(let x=0;x<=MAZE_COLS;x++){
+        const k=tileIndex(x,y);
+        const inside=x<MAZE_COLS&&(map.cells[k]||map.features[k]===1||map.features[k]===2);
+        if(inside&&start<0)start=x;
+        else if(!inside&&start>=0){
+          mask.rect(start*TILE-3,y*TILE-3,(x-start)*TILE+6,TILE+6);start=-1;
+        }
+      }
+    }
+    naveMasks.set(map,mask);
+  }
+  ctx.clip(mask);
+}
 function drawLight(){
   const p=player,c=spiritColors[stage],time=smallMotion?0:visualTime;
   drawFirelight(time,c);
@@ -2794,6 +2846,7 @@ function drawLight(){
     }
   }
   if(slowMobile)return;
+  ctx.save();confineDaylight(floor);
   drawLowMist(time);
   for(const n of floor.nodes){
     if(!inView(n.x,n.y,430))continue;
@@ -2804,6 +2857,7 @@ function drawLight(){
       glow(x,y+10,140+9*Math.sin(time*2.2+x),c+(stage===3?"38":"20"));
     }
   }
+  ctx.restore();
 }
 let shadeKey="",shade;
 function drawMist(){
@@ -2819,6 +2873,7 @@ function drawMist(){
     const v=m.y*H+time*m.speed*fall+9*Math.sin(time*.87+m.phase)-camera.y*layer;
     const f=((v%H)+H)%H;
     const x=camera.x+((u%W)+W)%W,y=camera.y+f;
+    if(!floor.cells[tileAt(x,y)])continue;
     const r=m.r*(near?1.65:1);
     const twinkle=.7+.3*Math.sin(m.phase+time*1.85);
     const edge=clamp(Math.min(f,H-f)/42,0,1);
@@ -2845,10 +2900,10 @@ function drawMist(){
   ctx.globalAlpha=1;
   if(!slowMobile){
     ctx.save();ctx.translate(camera.x,camera.y);ctx.scale(W,H);
-    const key=W+"x"+H+"-"+stage;
+    const key=W+"x"+H;
     if(key!==shadeKey){
       shade=ctx.createRadialGradient(.5,.49,.19,.5,.49,.71);
-      shade.addColorStop(0,c.shade+"00");shade.addColorStop(.53,c.shade+"32");shade.addColorStop(.86,c.shade+"81");shade.addColorStop(1,"#03020ad9");
+      shade.addColorStop(0,"#0c091300");shade.addColorStop(.53,"#0c091332");shade.addColorStop(.86,"#0c091381");shade.addColorStop(1,"#03020ad9");
       shadeKey=key;
     }
     ctx.fillStyle=shade;ctx.fillRect(0,0,1,1);ctx.restore();
@@ -3658,8 +3713,8 @@ function castHeroOnStone(actor,time){
   }
   ctx.restore();
 }
-function drawTowerWings(t,progress,sideDrift=0){
-  const bell=scenicPlate("tower-bell",400,800,p=>{
+function towerBellPlate(){
+  return scenicPlate("tower-bell",400,800,p=>{
     p.scale(2,2);p.translate(100,0);
     const ink="#0b0912",gold="#fdb967";
     const metal=p.createLinearGradient(-86,0,86,0);
@@ -3702,6 +3757,9 @@ function drawTowerWings(t,progress,sideDrift=0){
     oval(0,376,13,18,metal);
     p.beginPath();p.ellipse(0,376,14,18,0,.1,1.7);p.strokeStyle=gold;p.stroke();
   });
+}
+function drawTowerWings(t,progress,sideDrift=0){
+  const bell=towerBellPlate();
   if(!bell)return;
   for(const sign of [1,-1]){
     const s=Math.min(W*.19/201,H/385)*(sign>0?1:.77);
