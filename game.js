@@ -2161,7 +2161,7 @@ function* layFlagstones(p,map,level,craft,density){
         p.strokeStyle="#0b081696";p.lineWidth=1.14;p.stroke();
       }
     }
-    if(level>0&&wear>.69){
+    if(wear>.69){
       wornJoint(p,a,vx,vy,len,ox,oy,split,wear,step,(near.strength+far.strength)*.5,seed^0x461c38a7);
     }
   };
@@ -2177,7 +2177,7 @@ function* layFlagstones(p,map,level,craft,density){
 }
 // Directional roughness reconstructed once for the whole floor. This is
 // a continuous surface in world coordinates rather than a per-room decal.
-function honedStone(q,w,h,aged=false){
+function honedStone(q,w,h){
   let seed=973;
   const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const pix=q.createImageData(w,h),a=pix.data;
@@ -2196,15 +2196,12 @@ function honedStone(q,w,h,aged=false){
     const grain=height(x,y,4),tooth=height(x,y,2);
     const bedding=height(x,y,32)+height(x,y,16)*.53+height(x,y,8)*.23+grain*.105;
     const seam=clamp((bedding+.075)*13,0,1);
-    let z=bedding*19+seam*8+grain*4+tooth*3+read(x,y)*1.45;
-    if(aged){
-      // Expose porous stone along the softer strata. Deep pits cluster
-      // together instead of spreading high-frequency noise over the art.
-      const weak=clamp((.18-Math.abs(bedding+.14))*5.8+tooth*.5,0,1);
-      const pits=clamp((grain*.7+read(x,y)*.46+tooth*.58-.2)*4.8,0,1);
-      z-=weak*(5.4+15*pits);
-    }
-    stone[y*w+x]=z;
+    const z=bedding*19+seam*8+grain*4+tooth*3+read(x,y)*1.45;
+    // Expose porous stone along the softer strata. Deep pits cluster
+    // together instead of spreading high-frequency noise over the art.
+    const weak=clamp((.18-Math.abs(bedding+.14))*5.8+tooth*.5,0,1);
+    const pits=clamp((grain*.7+read(x,y)*.46+tooth*.58-.2)*4.8,0,1);
+    stone[y*w+x]=z-weak*(5.4+15*pits);
   }
   const sample=(x,y)=>stone[(y&(h-1))*w+(x&(w-1))];
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -2214,7 +2211,7 @@ function honedStone(q,w,h,aged=false){
     const pit=Math.max(0,(sample(x-2,y)+sample(x+2,y)+sample(x,y-2)+sample(x,y+2))*.25-z);
     const tone=128+grain*32+(z-4)*.68+clamp(slope*3.72+ridge*1.36,-54,54)-pit*2.8;
     // Dust sits in the deeper pockets. Keep the high ridges clean.
-    const dust=aged ? clamp((-z-4)*.093,0,1)*clamp(.44+pit*.16,0,1) : 0;
+    const dust=clamp((-z-4)*.093,0,1)*clamp(.44+pit*.16,0,1);
     a[k*4]=tone-24*dust;a[k*4+1]=tone-36*dust;a[k*4+2]=tone-48*dust;a[k*4+3]=255;
   }
   q.putImageData(pix,0,0);
@@ -2222,12 +2219,10 @@ function honedStone(q,w,h,aged=false){
 function polishStone(p,area,level){
   p.save();
   const {left,top,right,bottom}=area;
-  const grain=level>0
-    ? scenicPlate("worn-stone",512,256,(q,w,h)=>honedStone(q,w,h,true))
-    : scenicPlate("honed-stone",512,256,honedStone);
+  const grain=scenicPlate("worn-stone",512,256,honedStone);
   const pattern=grain&&p.createPattern(grain,"repeat");
   if(pattern){
-    p.globalCompositeOperation="overlay";p.globalAlpha=level>0 ? .68 : .56;
+    p.globalCompositeOperation="overlay";p.globalAlpha=.68;
     p.fillStyle=pattern;p.fillRect(left,top,right-left,bottom-top);
   }
   p.globalAlpha=1;p.globalCompositeOperation="soft-light";
