@@ -4170,7 +4170,7 @@ function* layFlagstones(p,map,level,craft,density){
           const {tile,x:cx,y:cy,width,height,angle,opacity}=mark;
           p.save();p.translate(cx,cy);p.rotate(angle);p.scale(Math.sign(width),Math.sign(height));
           const tw=Math.abs(width),th=Math.abs(height);
-          p.globalAlpha=opacity*polish;p.globalCompositeOperation="overlay";
+          p.globalAlpha=level>0?Math.min(1,opacity*polish*1.1):opacity*polish;p.globalCompositeOperation="overlay";
           p.drawImage(tile,-tw/2,-th/2,tw,th);
           p.globalAlpha=mark.reflectance*opacity*polish;p.globalCompositeOperation="source-over";
           p.drawImage(tile,-tw/2,-th/2,tw,th);
@@ -4407,7 +4407,7 @@ function carvingRibs(q,id,w,h){
 // Cut each motif below the polished plane. Height is measured in panel
 // pixels; zero is intact stone. Scratch arrays are shared across panels.
 let floorHeights;
-function temperPanel(q,w,h,id,sx,sy,accent=false){
+function temperPanel(q,w,h,id,sx,sy,accent=false,refine=false){
   let pic;
   try{pic=q.getImageData(0,0,w,h)}catch{return false}
   const a=pic.data,size=w*h;
@@ -4459,6 +4459,12 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
     return (chips[k]*(1-u)+chips[k+1]*u)*(1-v)+(chips[k+32]*(1-u)+chips[k+33]*u)*v;
   }
   const depth=seal?2.55:wet?3.6:3.9;
+  // Measure local contrast at the same scale in the original atlas at
+  // every density. Reuse field after the distance sweeps, never moving
+  // the contours or adding colour from the reference to the stone.
+  const detailPass=refine&&!ribs;
+  const radius=Math.min(5,Math.max(2,Math.round(w/(seal?414:303)*2.2)));
+  const row=radius*w;
   for(let y=5;y<h-5;y++)for(let x=5;x<w-5;x++){
     const i=y*w+x;
     // Outside a traced groove leave exactly the original slab. This also
@@ -4495,10 +4501,15 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
     const height=clamp((144-f-threshold)*.023+cut*.68,0,2.75);
     const weight=seal ? .27 :clamp(.28+dist[i]*.053/res,.28,.62);
     H[i]=-strength*Math.max(0,height*(1-weight)+channel*tool*weight+cut*.18*detail)*res;
-    // Keep just the broad shape of the worn high points on later floors.
-    // Reuse the finished contour field, so the softened edge still follows
-    // the actual stone wear and no extra texture or render pass is needed.
-    if(accent)field[i]=strength*clamp((f+threshold*.29)*gain,0,peak);
+    if(detailPass){
+      const surround=(lum[i-radius]+lum[i+radius]+lum[i-row]+lum[i+row]+
+        lum[i-row-radius]+lum[i-row+radius]+lum[i+row-radius]+lum[i+row+radius])*.125;
+      const contrast=f+threshold-surround;
+      // Suppress fine grain and bound the response on strong edges.
+      const local=contrast*Math.min(1,Math.abs(contrast)*.13);
+      const high=accent?clamp((f+threshold*.29)*gain,0,peak)*.85:0;
+      field[i]=strength*(high+clamp(local*(seal ? .96 : faint ? 1.39 : 1.05),-31,39));
+    }
   }
   const len=Math.hypot(sx,sy),lx=sx/len,ly=sy/len;
   const ray=s=>Math.round(lx*s)-w*Math.round(ly*s);
@@ -4521,8 +4532,16 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
     const spec=clamp((half-.922)*12.8,0,1);
     const sheen=spec*spec*(metal?73:wet?67:58)*(1-shadow);
     const rim=ribs&&z>-.8*res?Math.max(0,slope)*(1-shadow)*32:0;
-    const bounce=accent&&z<0 ? field[i]*(1-.92*shadow) : 0;
-    const response=diffuse*198-shadow*70-30*cavity+z*7+sheen+rim+bounce;
+    // Worn high points reflect the window only on the light-facing lip.
+    let bounce=0;
+    if(detailPass&&z<0){
+      const incident=clamp(.84+.46*slope,.42,1.1);
+      bounce=field[i]*(field[i]>0?incident*(1-.91*shadow):1-.51*shadow);
+    }
+    // Keep the bevel readable without painting flat areas of the panel.
+    const response=refine
+      ? (diffuse*222-shadow*82-32*cavity+sheen*.92+rim)+z*(9/res)+bounce
+      : diffuse*198-shadow*70-30*cavity+z*7+sheen+rim;
     if(response<0){
       a[k]=5;a[k+1]=6;a[k+2]=10;a[k+3]=Math.min(232,-response*1.52);
     }else{
@@ -4533,12 +4552,13 @@ function temperPanel(q,w,h,id,sx,sy,accent=false){
   q.putImageData(pic,0,0);
   return true;
 }
-function floorPanel(atlas,id,sx,sy,side,accent){
+function floorPanel(atlas,id,sx,sy,side,accent,refine){
   const x=Math.round(sx*2),y=Math.round(sy*2);
   return scenicPlate("floor-panel-"+id+"-"+x+"-"+y+"-"+side,side,side,(q,w,h)=>{
     const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
+    if(refine)q.imageSmoothingQuality="high";
     q.drawImage(atlas,u,v,303,303,0,0,w,h);
-    if(!temperPanel(q,w,h,id,x*.5,y*.5,accent))q.clearRect(0,0,w,h);
+    if(!temperPanel(q,w,h,id,x*.5,y*.5,accent,refine))q.clearRect(0,0,w,h);
   },true);
 }
 function roomCuts(n,level,atlas,density){
@@ -4546,11 +4566,11 @@ function roomCuts(n,level,atlas,density){
   const lay=(id,x,y,width,height,angle,opacity)=>{
     const ca=Math.cos(angle),sa=Math.sin(angle),w=Math.abs(width),h=Math.abs(height);
     const vector=id===1||id===4||id===8||id===12;
-    const cap=touchUI?(slowMobile||terrainReduced?304:vector?608:448):vector?768:544;
-    const side=clamp(8*Math.ceil(Math.max(w,h)*density/8),304,cap);
-    const accent=level>0&&!vector;
-    const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(width),(ca+sa)*Math.sign(height),side,accent);
-    const reflectance=level===0 ? .27 : vector ? .295 : .34;
+    const refine=level>0;
+    const cap=touchUI?(slowMobile||terrainReduced?304:vector?608:refine?552:448):vector?768:refine?736:544;
+    const side=clamp(8*Math.ceil(Math.max(w,h)*density*(refine?1.07:1)/8),304,cap);
+    const tile=floorPanel(atlas,id,(ca-sa)*Math.sign(width),(ca+sa)*Math.sign(height),side,refine&&!vector,refine);
+    const reflectance=refine ? (vector ? .25 : .24) : .27;
     if(tile)cuts.push({tile,x,y,width,height,angle,reflectance,opacity:Math.min(1,opacity*1.16),
       rx:(Math.abs(ca)*w+Math.abs(sa)*h)*.5,ry:(Math.abs(sa)*w+Math.abs(ca)*h)*.5});
   };
@@ -4625,35 +4645,39 @@ function paintReliefs(p,atlas,level,map,density){
   }
   // Transfer the highlights into the paving itself. The dark values and
   // joints of the material remain continuous, including through the wings.
-  const seal=scenicPlate("seal",414,414,(q,w,h)=>{
+  const refine=level>0;
+  const side=clamp(8*Math.ceil(452*density/8),304,touchUI?(refine&&!slowMobile&&!terrainReduced?552:432):refine?680:528);
+  const sealSide=refine?Math.max(414,side):414;
+  const seal=scenicPlate("seal",sealSide,sealSide,(q,w,h)=>{
+    if(refine)q.imageSmoothingQuality="high";
     const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
     q.drawImage(atlas,u,v,414,414,0,0,w,h);
     q.globalCompositeOperation="multiply";
     q.globalAlpha=.72;q.drawImage(atlas,u,v,414,414,0,0,w,h);
     q.globalAlpha=1;
-    const fade=q.createRadialGradient(207,207,70,207,207,207);
+    const fade=q.createRadialGradient(w*.5,h*.5,w*70/414,w*.5,h*.5,w*.5);
     fade.addColorStop(0,"#000");fade.addColorStop(.6,"#000e");fade.addColorStop(.84,"#0009");fade.addColorStop(1,"#0000");
     q.globalCompositeOperation="destination-in";q.fillStyle=fade;q.fillRect(0,0,w,h);
   });
   if(!seal)return false;
   for(const n of map.nodes)if(hasSeal(n)){
     const d=n.form==="landing"?413:452;
-    const side=clamp(8*Math.ceil(452*density/8),304,touchUI?432:528);
     const carving=scenicPlate("seal-cut-"+n.flip,side,side,(q,w,h)=>{
+      if(refine)q.imageSmoothingQuality="high";
       const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
       q.drawImage(atlas,u,v,414,414,0,0,w,h);
-      if(!temperPanel(q,w,h,16,n.flip,1))q.clearRect(0,0,w,h);
+      if(!temperPanel(q,w,h,16,n.flip,1,false,refine))q.clearRect(0,0,w,h);
     },true);
     p.save();p.translate(n.x,n.y);p.scale(1,.89);
     const opacity=n.form==="landing" ? .95 : level===0 ? .48 : .54;
     p.globalAlpha=opacity*.39;
     p.globalCompositeOperation="overlay";p.drawImage(seal,-d/2,-d/2,d,d);
-    p.globalAlpha=opacity*[.36,.275,.34,.315,.265,.345,.325][level];
+    p.globalAlpha=opacity*[.36,.275,.34,.315,.265,.345,.325][level]*(refine ? .81 : 1);
     p.globalCompositeOperation="lighter";p.drawImage(seal,-d/2,-d/2,d,d);
     if(carving){
-      p.globalAlpha=opacity;p.globalCompositeOperation="overlay";
+      p.globalAlpha=refine?Math.min(1,opacity*1.12):opacity;p.globalCompositeOperation="overlay";
       p.drawImage(carving,-d/2,-d/2,d,d);
-      p.globalAlpha=.42*opacity;p.globalCompositeOperation="source-over";
+      p.globalAlpha=(refine ? .32 : .42)*opacity;p.globalCompositeOperation="source-over";
       p.drawImage(carving,-d/2,-d/2,d,d);
     }
     p.restore();
