@@ -920,7 +920,6 @@ function beginTell(e,p,bossAttack){
   if(!e.boss)e.pattern=e.id;
   else if(e.id==="warden")e.pattern=bossAttack??nextWardenAttack(e);
   else e.pattern=bossAttack??nextBellAttack(e,dist(e,p));
-  e.cycle++;
   const rush=e.pattern==="rush"?(e.id==="warden"?WARDEN_RUSH:BELL_RUSH)[e.phase-1]:null;
   e.full=isFinalBossSentinel(e.id,e.homeRoom)?FINAL_SENTINEL_WARNING:(rush?.tell??d.tell*windup);e.tell=e.full;
   if(pincer?.active&&e.homeRoom===pincer.room&&!e.boss&&!e.anchored){
@@ -931,7 +930,16 @@ function beginTell(e,p,bossAttack){
       if(target){e.attackA=angle(e,target);e.tx=target.x;e.ty=target.y}
     }
   }
-  if(rush)prepareBossRush(e,p,rush);
+  if(rush&&!prepareBossRush(e,p,rush)){
+    // No movement is possible. Never play a zero-length charge and its
+    // recovery. Reposition first, or telegraph a normal close-range slam.
+    if(dist(e,p)>=Math.min(slamRadius(e),bossAttackReach(e,"slam"))){
+      e.pattern=null;e.full=e.tell=0;
+      return false;
+    }
+    e.pattern="slam";e.attackA=angle(e,p);e.full=e.tell=d.tell*windup;
+  }
+  e.cycle++;
   if(e.pattern==="sigil"){
     e.marks=prepareBellSigils(e,p);
     // Keep the existing prediction lead and extend only the visible warning.
@@ -943,6 +951,7 @@ function beginTell(e,p,bossAttack){
     tone(357,281,.23,.17,"triangle");
   }
   if(e.boss||e.id==="eye")sfx("tell");
+  return true;
 }
 function traceBossRush(e,heading,reach){
   const steps=Math.ceil(reach/(TILE/8)), ux=Math.cos(heading),uy=Math.sin(heading);
@@ -964,9 +973,11 @@ function prepareBossRush(e,p,tuning){
     const alternate=traceBossRush(e,direct,tuning.reach);
     if(alternate.distance>path.distance){e.attackA=direct;path=alternate}
   }
+  if(path.distance<=0)return false;
   e.rush={tuning,...path,traveled:0,hit:false};
   if(tuning.cooldown)e.rushReadyAt=scene+tuning.cooldown;
   if(Math.abs(path.ux)>.15)e.face=path.ux>0?-1:1;
+  return true;
 }
 function queueBossReinforcements(e){
   const node=e.homeRoom, p=player;
@@ -1074,9 +1085,74 @@ function prepareBellSigils(e,p){
   }
   return spots;
 }
+// Bosses are wider than one tile. A path between walkable tile centres
+// can wedge them against a pillar. Navigate its body-clear corners instead.
+const bossRoutes=new WeakMap();
+function bossLaneClear(nav,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,r=nav.half;
+  for(const c of nav.pillars){
+    if(Math.max(a.x,b.x)<c.x-r||Math.min(a.x,b.x)>c.x+r||
+       Math.max(a.y,b.y)<c.y-r||Math.min(a.y,b.y)>c.y+r)continue;
+    // Segment vs. the square pillar expanded by the boss collision radius.
+    if(Math.abs((c.x-a.x)*dy-(c.y-a.y)*dx)<=r*(Math.abs(dx)+Math.abs(dy)))return false;
+  }
+  return true;
+}
+function bossNavigation(room,radius){
+  const cached=bossRoutes.get(room);
+  if(cached?.radius===radius)return cached;
+  const half=TILE/2+radius,points=[],pillars=[];
+  const nav={radius,half,points,pillars};
+  for(let row=room.top;row<room.bottom;row++)for(let col=room.left;col<room.right;col++){
+    if(openTile(floor,col,row))continue;
+    const x=(col+.5)*TILE,y=(row+.5)*TILE;
+    pillars.push({x,y});
+    for(const sx of [-1,1])for(const sy of [-1,1]){
+      const p={x:x+sx*(half+2),y:y+sy*(half+2)};
+      if(floor.owners[tileAt(p.x,p.y)]===room.number&&standOn(floor,p.x,p.y,radius))points.push(p);
+    }
+  }
+  // Four pillars, at most sixteen corners. The sealed room is static.
+  const costs=points.map(a=>points.map(b=>bossLaneClear(nav,a,b)?dist(a,b):Infinity));
+  for(let k=0;k<points.length;k++)for(const row of costs)
+    for(let j=0;j<points.length;j++)row[j]=Math.min(row[j],row[k]+costs[k][j]);
+  nav.costs=costs;bossRoutes.set(room,nav);
+  return nav;
+}
+function bossWaypoint(e,p){
+  const room=e.homeRoom;
+  if(room?.form!=="nave")return null;
+  const nav=bossNavigation(room,e.r);
+  if(bossLaneClear(nav,e,p))return null;
+  // The player can hug a pillar more closely than either boss can.
+  const goal={x:p.x,y:p.y};
+  for(const c of nav.pillars){
+    const dx=p.x-c.x,dy=p.y-c.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))>nav.half+2)continue;
+    if(Math.abs(dx)>Math.abs(dy))goal.x=c.x+Math.sign(dx)*(nav.half+2);
+    else goal.y=c.y+Math.sign(dy)*(nav.half+2);
+  }
+  goal.x=clamp(goal.x,room.left*TILE+e.r+1,room.right*TILE-e.r-1);
+  goal.y=clamp(goal.y,room.top*TILE+e.r+1,room.bottom*TILE-e.r-1);
+  if(bossLaneClear(nav,e,goal))return goal;
+  let best=Infinity,next=null;
+  for(let j=0;j<nav.points.length;j++){
+    const last=nav.points[j];
+    if(!bossLaneClear(nav,last,goal))continue;
+    const tail=dist(last,goal);
+    for(let i=0;i<nav.points.length;i++){
+      const first=nav.points[i],cost=nav.costs[i][j]+tail;
+      if(cost>=best||!bossLaneClear(nav,e,first))continue;
+      const start=dist(e,first);
+      if(start>.5&&start+cost<best){best=start+cost;next=first}
+    }
+  }
+  return next;
+}
 function stepEnemy(e,dt){
   const p=player,d=beasts[e.id], a=angle(e,p), distance=dist(e,p);
-  if((distance>690&&!e.rush&&!e.anchored)||((e.boss||e.anchored)&&chamber!==e.homeRoom)){
+  // Opposite corners of the same locked arena can be over 690 units apart.
+  if((e.boss||e.anchored)?chamber!==e.homeRoom:distance>690&&!e.rush){
     if(e.rush){e.cd=e.rush.tuning.recovery;e.rush=null}
     e.tell=0;return;
   }
@@ -1114,13 +1190,14 @@ function stepEnemy(e,dt){
   const bossAttack=e.boss?(e.id==="warden"?nextWardenAttack(e,distance):nextBellAttack(e,distance)):null;
   const reach=bossAttack?bossAttackReach(e,bossAttack):ranged?460:desired+15;
   if(sight&&e.cd<=0&&distance<reach&&(!e.boss||!foes.some(other=>other.hp>0&&other.anchored&&other.homeRoom===e.homeRoom&&other.tell>0))){
-    beginTell(e,p,bossAttack);return;
+    if(beginTell(e,p,bossAttack))return;
   }
   const intercept=guard?pincerGuardStep(e,guard):null;
   const moving=intercept?(dist(e,intercept)>10?1:0):!sight||distance>desired?1:ranged&&distance<desired-65?-.71:0;
   const speed=d.speed*(e.elite?ELITE_SPEED:1)*(e.phase===2?1.23:1)*(e.slow>0?(e.boss?.88:.7):1);
-  let direction=intercept?angle(e,intercept):a;
-  if(!sight&&!intercept){
+  const waypoint=e.boss&&moving?bossWaypoint(e,p):null;
+  let direction=waypoint?angle(e,waypoint):intercept?angle(e,intercept):a;
+  if(!sight&&!intercept&&!waypoint){
     const x=Math.floor(e.x/TILE),y=Math.floor(e.y/TILE);
     const field=floor.field??(floor.field=mapDistances(floor,tileAt(p.x,p.y)));
     let best=field[tileIndex(x,y)], step=null;
@@ -1131,7 +1208,7 @@ function stepEnemy(e,dt){
     if(!step)return;
     direction=angle(e,step);
   }
-  const stride=speed*dt*moving*(intercept?1.15:1);
+  const stride=waypoint?Math.min(speed*dt,dist(e,waypoint)):speed*dt*moving*(intercept?1.15:1);
   walkBody(floor,e,Math.cos(direction)*stride,Math.sin(direction)*stride);
   for(const other of foes){
     if(other===e||other.hp<=0)continue;
