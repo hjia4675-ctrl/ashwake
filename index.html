@@ -4091,8 +4091,10 @@ function* layFlagstones(p,map,level,craft){
         const sx=Math.round(l-n.x+400+(tone-.5)*3.4),sy=Math.round(t-n.y+300+(rise-.5)*4);
         const polish=clamp(.45+rise*.36+tone*.47,.45,1);
         p.save();p.clip();
-        p.globalAlpha=polish;p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
-        p.globalAlpha=.56*polish;p.globalCompositeOperation="overlay";
+        // Modulate the slab first. Only exposed facets add reflected light.
+        p.globalAlpha=polish;p.globalCompositeOperation="overlay";
+        p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
+        p.globalAlpha=.51*polish;p.globalCompositeOperation="source-over";
         p.drawImage(chisel,sx,sy,cw,ch,l,t,cw,ch);
         p.restore();
       }
@@ -4176,20 +4178,30 @@ function honedStone(q,w,h){
     u=u*u*(3-2*u);v=v*v*(3-2*v);
     const m=i*s,n=j*s;return (read(m,n)*(1-u)+read(m+s,n)*u)*(1-v)+(read(m,n+s)*(1-u)+read(m+s,n+s)*u)*v;
   };
+  // Split the broad stone along layers. The chipped lips, small pores
+  // and tool marks use the same continuous coordinates across the joints.
+  const stone=new Float32Array(w*h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const k=(y*w+x)*4;
-    // A broken grain runs through both the blocks and the carved areas.
-    const slope=height(x-2,y+2,8)-height(x+2,y-2,8);
-    const cleft=height(x-5,y+5,16)-height(x+5,y-5,16);
-    const value=128+read(x,y)*38+height(x,y,4)*23+height(x,y,8)*17+height(x,y,2)*31+slope*43+cleft*28;
-    a[k]=a[k+1]=a[k+2]=value;a[k+3]=255;
+    const grain=height(x,y,4),tooth=height(x,y,2);
+    const bedding=height(x,y,32)+height(x,y,16)*.53+height(x,y,8)*.23+grain*.105;
+    const seam=clamp((bedding+.075)*13,0,1);
+    stone[y*w+x]=bedding*19+seam*8+grain*4+tooth*3+read(x,y)*1.45;
+  }
+  const sample=(x,y)=>stone[(y&(h-1))*w+(x&(w-1))];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=y*w+x,z=stone[k],grain=read(x,y);
+    const slope=sample(x-1,y+1)-sample(x+1,y-1);
+    const ridge=sample(x-3,y+3)-sample(x+3,y-3);
+    const pit=Math.max(0,(sample(x-2,y)+sample(x+2,y)+sample(x,y-2)+sample(x,y+2))*.25-z);
+    const tone=128+grain*32+(z-4)*.68+clamp(slope*3.72+ridge*1.36,-54,54)-pit*2.8;
+    a[k*4]=a[k*4+1]=a[k*4+2]=tone;a[k*4+3]=255;
   }
   q.putImageData(pix,0,0);
 }
 function polishStone(p,area,level){
   p.save();
   const {left,top,right,bottom}=area;
-  const grain=scenicPlate("honed-stone",256,256,honedStone);
+  const grain=scenicPlate("honed-stone",512,256,honedStone);
   const pattern=grain&&p.createPattern(grain,"repeat");
   if(pattern){
     p.globalCompositeOperation="overlay";p.globalAlpha=.56;
@@ -4230,54 +4242,73 @@ function floorcraftAtlas(){
   const a=art.floorcraft;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
-// Cache the signed light response, not the source picture. A flat texel
-// contributes no paint: the colour and pores come from the stone beneath.
+// Relief heights are in panel pixels. Reuse one small work buffer for the
+// whole level. Only the light response survives in the scenery cache.
 let floorHeights;
 function temperPanel(q,w,h,id,sx,sy){
   let pic;
   try{pic=q.getImageData(0,0,w,h)}catch{return false}
-  const a=pic.data,H=floorHeights??=new Uint8Array(w*h);
-  for(let i=0,k=0;i<H.length;i++,k+=4)H[i]=(a[k]*3+a[k+1]*6+a[k+2])*.1;
-  const wet=id===8||id===9,metal=id===2||id===11||id===12,soft=id===10||id===15;
-  const depth=wet ? .62 : soft ? .49 : metal ? .87 : .73;
-  const round=id===11||id===5||id===1;
-  // Two scales of weathering expose the mortar between surviving fragments.
-  const chips=new Float32Array(32*32);
+  const a=pic.data,size=w*h;
+  const {lum,H}=floorHeights??={lum:new Uint8Array(size),H:new Float32Array(size)};
+  const wet=id===8||id===9,seal=id===16,metal=id===2||id===11||id===12||seal;
+  const soft=id===10||id===15,depth=wet ? .022 : soft ? .025 : metal ? .037 : .032;
+  const round=seal||id===11||id===5||id===1;
+  H.fill(0);
+  for(let i=0,k=0;i<size;i++,k+=4)lum[i]=(a[k]*3+a[k+1]*6+a[k+2])*.1;
+  const chips=new Float32Array(1024);
   let seed=527+id*359;
   for(let i=0;i<chips.length;i++)chips[i]=((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296-.5;
   function wear(x,y){
     const i=x|0,j=y|0,k=i+j*32,u=x-i,v=y-j;
     return (chips[k]*(1-u)+chips[k+1]*u)*(1-v)+(chips[k+32]*(1-u)+chips[k+33]*u)*v;
   }
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  // Shape the stone before lighting it. Eroded islands return to zero
+  // elevation, so their broken edges catch light like the original cuts.
+  for(let y=4;y<h-4;y++)for(let x=4;x<w-4;x++){
     const i=y*w+x,k=i*4,u=(x-152)/148,v=(y-152)/148;
     const d=u*u+v*v-(round?0:.54)*u*u*v*v;
-    if(d>=1||x<5||y<5||x>=w-5||y>=h-5){a[k+3]=0;continue}
-    const l=H[i],r=a[k],g=a[k+1],b=a[k+2];
-    const chroma=Math.max(r,g,b)-Math.min(r,g,b);
-    const local=(H[i-1]+H[i+1]+H[i-w]+H[i+w])*.25;
-    const wide=(H[i-4]+H[i+4]+H[i-4*w]+H[i+4*w])*.25;
-    const body=clamp((local+chroma*.8-42)/112,0,1);
-    const erosion=wear(x/47+9,y/47+11)+.54*wear(x/11,y/11);
-    const margin=clamp((1-d)*7,0,1);
-    const coverage=clamp((.77-d)*2.8+erosion*1.37+body*.66,.035,1)*margin;
-    // Broad slopes carry the cast shadow, short ones catch the chisel lip.
-    const nx=(H[i-1]-H[i+1])*.68+(H[i-3]-H[i+3])*.32;
-    const ny=(H[i+w]-H[i-w])*.68+(H[i+3*w]-H[i-3*w])*.32;
-    const slope=clamp((nx*sx+ny*sy)*depth,-88,92);
-    const cut=l-local,occlusion=Math.max(0,wide-local);
-    const contrast=(l-87)*(wet ? .62 : soft ? .43 : .29)+cut*.64+(local-wide)*.24;
-    const light=slope+contrast-occlusion*.41+chroma*(metal ? .23 : .11);
-    const shade=light<0;
-    const glint=clamp((slope-20)*.72,0,32);
-    const power=clamp(Math.abs(light)*(shade?3.35:1.54)+(shade?0:glint),0,235);
-    // Only the worn crests retain pigment or a hint of metallic leaf.
-    const fleck=clamp((chroma-6)/70,0,1)*(wet||soft ? .85 : .56);
-    const warm=metal?1:clamp((r-b)/88,0,1);
-    a[k]=shade?7:(wet?150:195)+warm*43+(r-l)*fleck;
-    a[k+1]=shade?8:190+warm*10+(g-l)*fleck;
-    a[k+2]=shade?14:(wet?220:185)-warm*34+(b-l)*fleck;
-    a[k+3]=power*coverage*(wet?1:.65+.35*body)*clamp(.94+erosion*.4,.53,1);
+    if(d>=1)continue;
+    const near=(lum[i-1]+lum[i+1]+lum[i-w]+lum[i+w])*.25;
+    const mid=(lum[i-2]+lum[i+2]+lum[i-2*w]+lum[i+2*w])*.25;
+    const l=lum[i]*.37+near*.44+mid*.19;
+    const pigment=Math.max(a[k],a[k+1],a[k+2])-Math.min(a[k],a[k+1],a[k+2]);
+    const erosion=wear(x/47+9,y/47+11)+.49*wear(x/11,y/11);
+    const body=clamp((l+pigment*.77-44)/110,0,1);
+    const edge=clamp((1-d)*6,0,1);
+    const mask=seal?edge:edge*clamp((.69-d)*2.85+erosion*1.45+body*.8,0,1);
+    const z=seal ? Math.max(0,l-42) : l-(wet?69:83)+pigment*.22;
+    const hollow=clamp((mid-l)*.029,0,.85);
+    H[i]=mask*(z*depth-hollow)*clamp(.95+erosion*.43,.57,1);
+  }
+  const len=Math.hypot(sx,sy),lx=sx/len,ly=sy/len;
+  const ray=s=>Math.round(lx*s)-w*Math.round(ly*s);
+  const step1=ray(1.5),step2=ray(3),step3=ray(6);
+  const stride=w*3;
+  a.fill(0);
+  for(let y=6;y<h-6;y++)for(let x=6;x<w-6;x++){
+    const i=y*w+x,k=i*4,z=H[i];
+    if(!z&&!H[i+step1]&&!H[i+step2]&&!H[i+step3])continue;
+    const nx=(H[i-1]-H[i+1])*.4+(H[i-3]-H[i+3])*.033;
+    const ny=(H[i+w]-H[i-w])*.4+(H[i+stride]-H[i-stride])*.033;
+    const inv=1/Math.sqrt(1+nx*nx+ny*ny),slope=nx*lx+ny*ly;
+    // Sample the horizon towards the window: nearby crests cast a short
+    // shadow even onto otherwise perfectly flat patches of paving.
+    const horizon=Math.max((H[i+step1]-z)*.67,(H[i+step2]-z)/3,(H[i+step3]-z)/6);
+    const shadow=clamp((horizon-.39)*1.8,0,1);
+    const cavity=clamp((H[i-3]+H[i+3]+H[i-stride]+H[i+stride])*.25-z,0,2);
+    const diffuse=(.52+.854*slope)*inv-.52;
+    const half=(.872+.49*slope)*inv;
+    const spec=clamp((half-.926)*13.5,0,1);
+    const sheen=spec*spec*(metal?78:wet?66:43)*(1-shadow);
+    const response=diffuse*175-shadow*73-31*cavity+z*(seal?7:10)+sheen;
+    if(response<0){
+      a[k]=6;a[k+1]=7;a[k+2]=13;a[k+3]=Math.min(218,-response*1.38);
+    }else{
+      a[k]=wet?169:metal?249:222;
+      a[k+1]=wet?208:metal?207:213;
+      a[k+2]=wet?241:metal?146:197;
+      a[k+3]=Math.min(238,response*1.82);
+    }
   }
   q.putImageData(pic,0,0);
   return true;
@@ -4372,7 +4403,7 @@ function dressSideRoom(p,n,level,atlas){
 function paintReliefs(p,atlas,level,map){
   if(reliefLevel!==level){
     scenicPlates.delete("seal");reliefLevel=level;
-    for(const k of scenicPlates.keys())if(k.startsWith("floor-panel-"))scenicPlates.delete(k);
+    for(const k of scenicPlates.keys())if(k.startsWith("floor-panel-")||k.startsWith("seal-cut-"))scenicPlates.delete(k);
   }
   // Transfer the highlights into the paving itself. The dark values and
   // joints of the material remain continuous, including through the wings.
@@ -4389,12 +4420,23 @@ function paintReliefs(p,atlas,level,map){
   if(!seal)return false;
   for(const n of map.nodes)if(hasSeal(n)){
     const d=n.form==="landing"?413:452;
+    const carving=scenicPlate("seal-cut-"+n.flip,304,304,(q,w,h)=>{
+      const u=418*(level%3)+2,v=418*Math.floor(level/3)+2;
+      q.drawImage(atlas,u,v,414,414,0,0,w,h);
+      if(!temperPanel(q,w,h,16,n.flip,1))q.clearRect(0,0,w,h);
+    },true);
     p.save();p.translate(n.x,n.y);p.scale(1,.89);
     const opacity=n.form==="landing"?.95:.48;
     p.globalAlpha=opacity*.63;
     p.globalCompositeOperation="overlay";p.drawImage(seal,-d/2,-d/2,d,d);
-    p.globalAlpha=opacity*[.78,.68,.81,.73,.55,.78,.76][level];
+    p.globalAlpha=opacity*[.5,.42,.5,.46,.36,.48,.47][level];
     p.globalCompositeOperation="lighter";p.drawImage(seal,-d/2,-d/2,d,d);
+    if(carving){
+      p.globalAlpha=.83*opacity;p.globalCompositeOperation="overlay";
+      p.drawImage(carving,-d/2,-d/2,d,d);
+      p.globalAlpha=.42*opacity;p.globalCompositeOperation="source-over";
+      p.drawImage(carving,-d/2,-d/2,d,d);
+    }
     p.restore();
   }
   return true;
