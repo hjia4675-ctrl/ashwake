@@ -1645,10 +1645,10 @@ function paintBank(pen,level,bank){
 }
 
 const scenicPlates=new Map();
-function scenicPlate(key,w,h,paint){
+function scenicPlate(key,w,h,paint,readback=false){
   if(scenicPlates.has(key))return scenicPlates.get(key);
   const sheet=document.createElement("canvas");sheet.width=w;sheet.height=h;
-  const pen=sheet.getContext("2d");
+  const pen=sheet.getContext("2d",readback?{willReadFrequently:true}:undefined);
   if(!pen||pen===ctx||pen.isContextLost?.())return null;
   paint(pen,w,h);
   sheet.addEventListener("contextlost",()=>scenicPlates.delete(key));
@@ -1888,10 +1888,11 @@ function* paveWorld(p,img,level,area,map){
 }
 // Fine broken joints give broad polished surfaces a sense of scale. Keep
 // the chisel marks out of the artwork that already contains cut stone.
+const courseWidths=[166,118,134,144,184,152,142],courseHeights=[108,80,73,79,114,86,78];
 function cutCourses(p,level,area,origin){
   if(!level||level===4)return;
   const {left,top,right,bottom}=area;
-  const dx=[0,118,134,144,0,152,142][level],dy=[0,80,73,79,0,86,78][level];
+  const dx=courseWidths[level],dy=courseHeights[level];
   const i0=Math.floor((left-origin.x)/dx)-1,j0=Math.floor((top-origin.y)/dy)-1;
   p.save();
   p.beginPath();
@@ -1981,31 +1982,100 @@ function floorcraftAtlas(){
   const a=art.floorcraft;
   return a?.complete&&a.naturalWidth===1254&&a.naturalHeight===1254?a:null;
 }
+// Cut relief from the local contrast of the material, once per small panel.
+// Never sample the full map or the live display canvas.
+let floorHeights;
+function temperPanel(q,w,h,id){
+  let pic;
+  try{pic=q.getImageData(0,0,w,h)}catch{return false}
+  const rgba=pic.data,heights=floorHeights??=new Uint8Array(w*h);
+  for(let i=0,j=0;i<heights.length;i++,j+=4)
+    heights[i]=(rgba[j]*3+rgba[j+1]*6+rgba[j+2])*.1;
+  const liquid=id===8||id===9, cloth=id===10||id===15,metal=id===2||id===11||id===12;
+  const relief=liquid ? .18 : cloth ? .24 : metal ? .61 : .45;
+  const strength=metal ? 1.3 : liquid ? .75 : 1;
+  const round=id===11||id===5||id===1;
+  for(let y=0;y<h;y++){
+    const v=(y-h*.5)/147,vy=v*v;
+    for(let x=0;x<w;x++){
+      const i=y*w+x,j=i*4,u=(x-w*.5)/147,ux=u*u;
+      const d=ux+vy-(round ? 0 : liquid ? .54 : .79)*ux*vy;
+      if(d>=1||x<4||y<4||x>=w-4||y>=h-4){rgba[j+3]=0;continue}
+      const l=heights[i],left=heights[i-1],right=heights[i+1],up=heights[i-w],down=heights[i+w];
+      const outer=(heights[i-4]+heights[i+4]+heights[i-4*w]+heights[i+4*w])*.25;
+      const inner=(left+right+up+down)*.25;
+      // Let intact tesserae outlast the mortar at the perimeter. Low,
+      // neutral patches wear through first to reveal the actual paving.
+      const chroma=Math.max(rgba[j],rgba[j+1],rgba[j+2])-Math.min(rgba[j],rgba[j+1],rgba[j+2]);
+      const body=clamp((inner*.6+outer*.4+chroma*.75-36)/108,0,1);
+      const a=clamp((1-d)*(1.22+1.48*body)+.0025*(l-outer),0,1);
+      const keep=liquid||cloth||id===3||id===7 ? .86+.14*body:.54+.46*body;
+      rgba[j+3]=255*a*a*(3-2*a)*keep;
+      // The window is on the local upper right. A short slope catches the
+      // lip, a wider sample darkens cavities and worn, chipped undercuts.
+      const slope=left-right+down-up;
+      const ridge=clamp(slope*relief,-44,50);
+      const cavity=clamp((outer-l)*.35,0,27);
+      const gleam=clamp((ridge-8)*.54,0,23)*strength;
+      const finish=ridge+(l-inner)*.53+(inner-outer)*.2-cavity;
+      rgba[j]=rgba[j]*.84+finish+gleam+3;
+      rgba[j+1]=rgba[j+1]*.83+finish+gleam*.9+3;
+      rgba[j+2]=rgba[j+2]*.83+finish+gleam*.69+7;
+    }
+  }
+  q.putImageData(pic,0,0);
+  return true;
+}
 function floorPanel(atlas,id){
   return scenicPlate("floor-panel-"+id,304,304,(q,w,h)=>{
-    // Irregular inset contours keep the material from reading as a square
-    // or a circular decal. No pixel readback, and no gameplay RNG.
-    const round=id===11||id===5||id===1;
-    const exponent=round ? 1 : (id===8||id===9 ? .77 : .58);
-    const phase=id*2.37;
-    for(let k=0;k<16;k++){
-      const r=147-k*(round?3.4:4.6);
-      q.beginPath();
-      for(let i=0;i<96;i++){
-        const a=i*Math.PI/48, x=Math.cos(a),y=Math.sin(a);
-        const edge=round?1:.94+.035*Math.sin(5*a+phase)+.022*Math.cos(9*a-phase)+.013*Math.sin(22*a+phase);
-        q.lineTo(152+r*edge*Math.sign(x)*Math.pow(Math.abs(x),exponent),
-                 152+r*edge*Math.sign(y)*Math.pow(Math.abs(y),exponent));
-      }
-      q.closePath();q.globalAlpha=.025+k*.028;q.fill();
-    }
-    q.globalAlpha=1;q.globalCompositeOperation="source-in";
     const u=5+Math.floor(id%4*313.5),v=5+Math.floor(id/4)*313.5;
     q.drawImage(atlas,u,v,303,303,0,0,w,h);
-    // Compress the midtones to preserve the floor's value range in shadow.
-    q.globalCompositeOperation="source-atop";
-    q.fillStyle="#120e1c38";q.fillRect(0,0,w,h);
-  });
+    if(temperPanel(q,w,h,id))return;
+    // Local file previews may restrict pixel access. Keep a soft edge there.
+    const mask=q.createRadialGradient(152,152,65,152,152,150);
+    mask.addColorStop(0,"#000");mask.addColorStop(1,"#0000");
+    q.globalCompositeOperation="destination-in";q.fillStyle=mask;q.fillRect(0,0,w,h);
+  },true);
+}
+// Register worn slab edges to exactly the same courses as the corridors.
+// Levels 1 and 5 have broad native slabs, so their added seams stay shallower.
+function bedStone(p,n,level,origin){
+  const dx=courseWidths[level],dy=courseHeights[level],native=level===0||level===4;
+  const rx=(n.right-n.left)*TILE*.5,ry=(n.bottom-n.top)*TILE*.5;
+  const ox=origin.x-n.x,oy=origin.y-n.y;
+  p.save();p.translate(n.x,n.y);
+  const line=(x,y,X,Y,width,color)=>{
+    p.strokeStyle=color;p.lineWidth=width;p.beginPath();p.moveTo(x,y);p.lineTo(X,Y);p.stroke();
+  };
+  for(let j=Math.floor((-ry-oy)/dy-.5);;j++){
+    const y=oy+(j+.5)*dy;if(y>=ry)break;
+    const start=ox+(j%2?dx*.5:0);
+    for(let i=Math.floor((-rx-start)/dx);;i++){
+      const x=start+i*dx;if(x>=rx)break;
+      const k=(Math.imul(i+57,3911)^Math.imul(j+43,7919)^Math.imul(level+5,1531))>>>0;
+      const variation=(k%97)/97;
+      const fall=clamp((rx-Math.abs(x+dx*.5))/80,0,1)*clamp((ry-Math.abs(y+dy*.5))/66,0,1);
+      if(!fall)continue;
+      p.globalAlpha=(native ? .73 : .84)*fall*(.62+variation*.37);
+      // Different wear per block. Keep cast light and dust continuous over it.
+      p.fillStyle=k&8?"#fff0cd0e":"#03061618";p.fillRect(x,y,dx,dy);
+      const chip=1.5+(k%6),side=n.flip>0?x+dx:x;
+      line(x+1,y,x+dx-1,y,3.9,"#07061337");
+      line(x,y+1,x,y+dy-1,3.5,"#0707142f");
+      line(x,y,x+dx,y,1.28,"#09081199");
+      line(x,y,x,y+dy,1.22,"#06091487");
+      line(x+chip,y+1.42,x+dx*(.53+variation*.42),y+1.42,1,"#ffe0a966");
+      line(side-n.flip*1.45,y+chip,side-n.flip*1.45,y+dy*(.47+variation*.41),1,"#ffe6bf50");
+      // Broken corners catch a pin of reflected light inside the seam.
+      if((k&3)!==2){
+        p.fillStyle="#080615a0";p.beginPath();p.moveTo(side,y);
+        p.lineTo(side-n.flip*chip*1.6,y);p.lineTo(side-n.flip*chip*.57,y+chip*.37);
+        p.lineTo(side,y+chip*1.17);p.fill();
+        line(side-n.flip*chip*.64,y+chip*.46,side-n.flip*.7,y+chip*1.22,.9,"#ffd59c83");
+      }
+    }
+  }
+  p.restore();
 }
 function dressSideRoom(p,n,level,atlas){
   if(hasSeal(n))return;
@@ -2017,9 +2087,10 @@ function dressSideRoom(p,n,level,atlas){
     if(!tile)return;
     p.save();p.translate(x,y);p.rotate(angle);
     p.scale(Math.sign(w),Math.sign(h));w=Math.abs(w);h=Math.abs(h);
-    p.globalCompositeOperation="source-over";p.globalAlpha=opacity;
+    const thin=id===8||id===9||id===10||id===15;
+    p.globalCompositeOperation="source-over";p.globalAlpha=opacity*(thin ? .96 : .82);
     p.drawImage(tile,-w/2,-h/2,w,h);
-    p.globalCompositeOperation="overlay";p.globalAlpha=.56*opacity;
+    p.globalCompositeOperation="overlay";p.globalAlpha=opacity*(thin ? .45 : .62);
     p.drawImage(tile,-w/2,-h/2,w,h);
     p.restore();
   };
@@ -2483,7 +2554,11 @@ function* paintMaze(map,level,img,density,stone,relief,craft){
     yield;
     for(const n of map.nodes){
       if(hasSeal(n))continue;
+      // Water and cloth cover the pavement. Set masonry inlays before the bevels.
+      const covered=n.form==="archives"||n.form==="basin"||n.form==="switchback"||n.form==="rift";
+      if(covered)bedStone(pen,n,level,map.nodes[0]);
       dressSideRoom(pen,n,level,craft);
+      if(!covered)bedStone(pen,n,level,map.nodes[0]);
       if(touchUI)yield;
     }
   }
