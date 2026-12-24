@@ -4013,135 +4013,37 @@ function* paveWorld(p,img,level,area,map){
     }
     if(touchUI)yield;
   }
+  cutCourses(p,level,area,origin);
 }
-// Lay the entire floor in one pass. A stone can span several courses, and
-// adjacent stones share the very same corner and fracture coordinates.
-function* layFlagstones(p,map,level){
-  const dx=[94,78,82,88,103,86,83][level],dy=[76,63,62,70,79,67,65][level];
-  const cols=Math.ceil(WORLD_W/dx)+2,rows=Math.ceil(WORLD_H/dy)+2,stride=cols+1;
-  let seed=71347+level*3593+map.nodes[1].slot*523;
-  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const vertices=[],blocks=[],grid=new Array(cols*rows);
-  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-    vertices.push({x:(i-.75+(rnd()-.5)*.44)*dx,y:(j-.75+(rnd()-.5)*.31)*dy});
+// Fine broken joints give broad polished surfaces a sense of scale. Keep
+// the chisel marks out of the artwork that already contains cut stone.
+const courseWidths=[166,118,134,144,184,152,142],courseHeights=[108,80,73,79,114,86,78];
+function cutCourses(p,level,area,origin){
+  if(!level||level===4)return;
+  const {left,top,right,bottom}=area;
+  const dx=courseWidths[level],dy=courseHeights[level];
+  const i0=Math.floor((left-origin.x)/dx)-1,j0=Math.floor((top-origin.y)/dy)-1;
+  p.save();
+  p.beginPath();
+  for(let j=j0;origin.y+j*dy<bottom;j++){
+    const y=origin.y+(j+.5)*dy,x0=origin.x+(j%2?dx*.5:0);
+    p.moveTo(left,y);p.lineTo(right,y);
+    for(let i=i0;x0+i*dx<right;i++){
+      const x=x0+i*dx;
+      p.moveTo(x,y);p.lineTo(x,y+dy);
+    }
   }
-  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
-    const k=j*cols+i;if(grid[k])continue;
-    let w=rnd()<.42?1:rnd()<.76?2:3,h=rnd()<(w===1 ? .43 : .26)?2:1;
-    w=Math.min(w,cols-i);
-    for(let s=1;s<w;s++)if(grid[k+s]){w=s;break}
-    h=Math.min(h,rows-j);
-    const a=j*stride+i,b=a+h*stride;
-    const x=(vertices[a].x+vertices[b+w].x)*.5,y=(vertices[a].y+vertices[b+w].y)*.5;
-    // Keep T-junctions on the longer edge. A continuous slab has no
-    // internal joints, even where two smaller stones abut its rim.
-    for(const t of [a,b])for(let s=1;s<w;s++){
-      const l=vertices[t],r=vertices[t+w],v=vertices[t+s];
-      v.y=l.y+(r.y-l.y)*(v.x-l.x)/(r.x-l.x)+(rnd()-.5)*2.5;
+  p.strokeStyle="#090a133f";p.lineWidth=1.1;p.stroke();
+  p.beginPath();
+  for(let j=j0;origin.y+j*dy<bottom;j++){
+    const y=origin.y+(j+.5)*dy+1.1,x0=origin.x+(j%2?dx*.5:0);
+    for(let i=i0;x0+i*dx<right;i++){
+      const x=x0+i*dx;
+      p.moveTo(x+3,y);p.lineTo(x+dx*(.62+.28*Math.sin(i*13+j*2)),y);
+      p.moveTo(x-1,y+1);p.lineTo(x-1,y+dy*.45);
     }
-    if(h===2)for(const t of [a,a+w]){
-      const l=vertices[t],r=vertices[t+2*stride],v=vertices[t+stride];
-      v.x=l.x+(r.x-l.x)*(v.y-l.y)/(r.y-l.y)+(rnd()-.5)*2.5;
-    }
-    // Ignore stones entirely below the void. Use the room's window side
-    // for the bevels, with shallower wear below the two intact seals.
-    let visible=false;
-    const right=Math.min(MAZE_COLS-1,Math.floor((i+w-.5)*dx/TILE));
-    const bottom=Math.min(MAZE_ROWS-1,Math.floor((j+h-.55)*dy/TILE));
-    for(let ty=Math.max(0,Math.floor((j-1)*dy/TILE));ty<=bottom&&!visible;ty++)
-      for(let tx=Math.max(0,Math.floor((i-1)*dx/TILE));tx<=right;tx++)
-        if(map.cells[tileIndex(tx,ty)]){visible=true;break}
-    const room=map.nodes.find(n=>Math.abs(n.x-x)<(n.right-n.left)*TILE*.5+32&&Math.abs(n.y-y)<(n.bottom-n.top)*TILE*.5+32);
-    const strength=room&&hasSeal(room) ? .23+.47*clamp((Math.hypot(room.x-x,room.y-y)-100)/178,0,1):.95;
-    const block={a,b,w,x,y,h,rise:rnd(),tone:rnd(),visible,sign:room?.flip||1,strength};
-    blocks.push(block);
-    for(let r=0;r<h;r++)for(let s=0;s<w;s++)grid[k+r*cols+s]=block;
   }
-  const resume=()=>{p.save();p.lineJoin="round";p.lineCap="round"};
-  resume();
-  let count=0;
-  for(const {a,b,w,h,x,y,tone,rise,visible,sign,strength} of blocks){
-    if(!visible)continue;
-    const u=sign*w*dx*.36,v=h*dy*.4;
-    const face=p.createLinearGradient(x+u,y-v,x-u,y+v);
-    face.addColorStop(0,rise>.46?"#ffeacb37":"#cfdeeb18");
-    face.addColorStop(.27+.46*tone,rise>.55?"#e2dccb0d":"#12132012");
-    face.addColorStop(1,rise<.58?"#08091348":"#120f1b2b");
-    p.globalAlpha=strength*(.44+.53*tone);p.fillStyle=face;p.beginPath();
-    const corner=k=>p.lineTo(vertices[k].x,vertices[k].y);
-    for(let s=0;s<w;s++)corner(a+s);
-    for(let s=0;s<h;s++)corner(a+w+s*stride);
-    for(let s=w;s>0;s--)corner(b+s);
-    for(let s=h;s>0;s--)corner(a+s*stride);
-    p.closePath();p.fill();
-    if(touchUI&&++count%90===0){p.restore();yield;resume()}
-  }
-  // Each shared edge is cut once. Height difference controls the shadow
-  // width, while the exposed lip receives a broken line of reflected light.
-  const edge=(a,b,near,far)=>{
-    if(near===far||(!near.visible&&!far.visible))return;
-    const vx=b.x-a.x,vy=b.y-a.y,len=Math.hypot(vx,vy);
-    const side=vy>Math.abs(vx)?near.sign:1,ox=-vy/len*side,oy=vx/len*side;
-    const high=side===1?near:far,low=side===1?far:near;
-    const wear=rnd(),step=low.rise-high.rise;
-    const gap=.72+wear*1.37+Math.abs(step)*.96;
-    const split=.23+.5*rnd(),nick=rnd()<.27?1.8+3.6*rnd():.4*rnd();
-    const ts=[0,split*.55,split-.075,split,split+.053,split+.13,(1+split)*.5+.022,1];
-    const offsets=[0,rnd()-.6,rnd()-.4,nick,nick*.48,-.35,rnd()-.56,0];
-    const stroke=(from,to,shift,width,color)=>{
-      p.beginPath();p.lineWidth=width;p.strokeStyle=color;
-      for(let s=from;s<=to;s++){
-        const m=offsets[s]+shift;
-        p.lineTo(a.x+vx*ts[s]+ox*m,a.y+vy*ts[s]+oy*m);
-      }
-      p.stroke();
-    };
-    p.globalAlpha=(near.strength+far.strength)*(.23+wear*.24);
-    // High stones leave a wider penumbra on the adjacent lower face.
-    if(Math.abs(step)>.32)stroke(0,7,step*5,gap+9+Math.abs(step)*9,"#09091827");
-    stroke(0,7,step*2.7,gap+5+Math.abs(step)*6,"#08071142");
-    stroke(0,7,step*.84,gap+2.1,"#100e195c");
-    stroke(0,7,0,gap,"#060710bc");
-    const lip=gap*.5+.68;
-    stroke(0,7,lip+.58,2.54,"#fbe1b533");
-    if(high.rise>.46)stroke(1,6,lip+1.8,3.75,"#ffeacc18");
-    stroke(rnd()<.5?0:1,2,lip,.72+high.rise*.74,"#ffedca82");
-    if(step<.34)stroke(4,rnd()<.5?6:7,lip,1,"#fff3d75e");
-    // Expose a little of the stone's side at a broken corner. The facet
-    // narrows back into the joint; chips don't repeat along every edge.
-    if(wear>.53&&split<.53){
-      const span=4+wear*6+high.rise*5,depth=2.2+high.rise*4.7;
-      const pt=(t,z)=>p.lineTo(a.x+vx/len*t+ox*z,a.y+vy/len*t+oy*z);
-      p.beginPath();pt(-.3,-.35);pt(span,0);pt(span*.43,depth*.64);pt(.25,depth);p.closePath();
-      p.fillStyle="#090a14bf";p.fill();
-      p.beginPath();pt(.25,depth);pt(span*.43,depth*.64);pt(span,.1);
-      pt(span*.52,depth*.32);pt(1.6,depth*.46);p.closePath();
-      p.fillStyle="#aa8c684a";p.fill();
-      p.beginPath();pt(1.6,depth+.3);pt(span*.43,depth*.64+.28);pt(span-.5,.63);
-      p.lineWidth=.86;p.strokeStyle="#ffe3b597";p.stroke();
-    }
-    if(nick>1){
-      stroke(2,4,.9+lip,1.25,"#fce7bf8c");
-      if(wear>.64){
-        const x=a.x+vx*split+ox*nick,y=a.y+vy*split+oy*nick;
-        p.beginPath();p.moveTo(x,y);
-        for(let s=1;s<=4;s++){
-          const l=nick+s*(2+nick*.55),t=(rnd()-.47)*.088;
-          p.lineTo(x+ox*l+vx*t,y+oy*l+vy*t);
-        }
-        p.strokeStyle="#0b081696";p.lineWidth=1.14;p.stroke();
-      }
-    }
-  };
-  for(let j=0;j<rows;j++){
-    for(let i=0;i<cols;i++){
-      const k=j*cols+i,v=j*stride+i;
-      if(j)edge(vertices[v],vertices[v+1],grid[k],grid[k-cols]);
-      if(i)edge(vertices[v],vertices[v+stride],grid[k-1],grid[k]);
-    }
-    if(touchUI&&j%5===4){p.restore();yield;resume()}
-  }
-  p.restore();
+  p.strokeStyle="#fff1d22c";p.lineWidth=.9;p.stroke();p.restore();
 }
 // Directional roughness reconstructed once for the whole floor. This is
 // a continuous surface in world coordinates rather than a per-room decal.
@@ -4159,9 +4061,7 @@ function honedStone(q,w,h){
   };
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const k=(y*w+x)*4;
-    // Fine pores and broader cleaved facets share the same grain.
-    const slope=height(x-2,y+2,8)-height(x+2,y-2,8);
-    const value=128+read(x,y)*39+height(x,y,4)*25+height(x,y,8)*16+height(x,y,2)*31+slope*37;
+    const value=128+read(x,y)*43+height(x,y,4)*26+height(x,y,8)*18+height(x,y,2)*31;
     a[k]=a[k+1]=a[k+2]=value;a[k+3]=255;
   }
   q.putImageData(pix,0,0);
@@ -4265,6 +4165,46 @@ function floorPanel(atlas,id){
     mask.addColorStop(0,"#000");mask.addColorStop(1,"#0000");
     q.globalCompositeOperation="destination-in";q.fillStyle=mask;q.fillRect(0,0,w,h);
   },true);
+}
+// Register worn slab edges to exactly the same courses as the corridors.
+// Levels 1 and 5 have broad native slabs, so their added seams stay shallower.
+function bedStone(p,n,level,origin){
+  const dx=courseWidths[level],dy=courseHeights[level],native=level===0||level===4;
+  const rx=(n.right-n.left)*TILE*.5,ry=(n.bottom-n.top)*TILE*.5;
+  const ox=origin.x-n.x,oy=origin.y-n.y;
+  p.save();p.translate(n.x,n.y);
+  const line=(x,y,X,Y,width,color)=>{
+    p.strokeStyle=color;p.lineWidth=width;p.beginPath();p.moveTo(x,y);p.lineTo(X,Y);p.stroke();
+  };
+  for(let j=Math.floor((-ry-oy)/dy-.5);;j++){
+    const y=oy+(j+.5)*dy;if(y>=ry)break;
+    const start=ox+(j%2?dx*.5:0);
+    for(let i=Math.floor((-rx-start)/dx);;i++){
+      const x=start+i*dx;if(x>=rx)break;
+      const k=(Math.imul(i+57,3911)^Math.imul(j+43,7919)^Math.imul(level+5,1531))>>>0;
+      const variation=(k%97)/97;
+      const fall=clamp((rx-Math.abs(x+dx*.5))/80,0,1)*clamp((ry-Math.abs(y+dy*.5))/66,0,1);
+      if(!fall)continue;
+      p.globalAlpha=(native ? .73 : .84)*fall*(.62+variation*.37);
+      // Different wear per block. Keep cast light and dust continuous over it.
+      p.fillStyle=k&8?"#fff0cd0e":"#03061618";p.fillRect(x,y,dx,dy);
+      const chip=1.5+(k%6),side=n.flip>0?x+dx:x;
+      line(x+1,y,x+dx-1,y,3.9,"#07061337");
+      line(x,y+1,x,y+dy-1,3.5,"#0707142f");
+      line(x,y,x+dx,y,1.28,"#09081199");
+      line(x,y,x,y+dy,1.22,"#06091487");
+      line(x+chip,y+1.42,x+dx*(.53+variation*.42),y+1.42,1,"#ffe0a966");
+      line(side-n.flip*1.45,y+chip,side-n.flip*1.45,y+dy*(.47+variation*.41),1,"#ffe6bf50");
+      // Broken corners catch a pin of reflected light inside the seam.
+      if((k&3)!==2){
+        p.fillStyle="#080615a0";p.beginPath();p.moveTo(side,y);
+        p.lineTo(side-n.flip*chip*1.6,y);p.lineTo(side-n.flip*chip*.57,y+chip*.37);
+        p.lineTo(side,y+chip*1.17);p.fill();
+        line(side-n.flip*chip*.64,y+chip*.46,side-n.flip*.7,y+chip*1.22,.9,"#ffd59c83");
+      }
+    }
+  }
+  p.restore();
 }
 function dressSideRoom(p,n,level,atlas){
   if(hasSeal(n))return;
@@ -4739,17 +4679,17 @@ function* paintMaze(map,level,img,density,stone,relief,craft){
   else paintLandscape(pen,map,level,img);
   yield;
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
-  // Set mosaics into the slab faces. Water, rugs, parquet and bridge
-  // fittings cover the joints, so they are composited afterwards.
-  const inset=n=>n.form==="cloister"||n.form==="chapel"||n.form==="gallery";
-  if(sculpted&&craft)for(const n of map.nodes)if(inset(n)){
-    dressSideRoom(pen,n,level,craft);
-    if(touchUI)yield;
-  }
-  if(material&&stone)yield* layFlagstones(pen,map,level);
-  if(sculpted&&craft)for(const n of map.nodes)if(!hasSeal(n)&&!inset(n)){
-    dressSideRoom(pen,n,level,craft);
-    if(touchUI)yield;
+  if(sculpted&&craft){
+    yield;
+    for(const n of map.nodes){
+      if(hasSeal(n))continue;
+      // Water and cloth cover the pavement. Set masonry inlays before the bevels.
+      const covered=n.form==="archives"||n.form==="basin"||n.form==="switchback"||n.form==="rift";
+      if(covered)bedStone(pen,n,level,map.nodes[0]);
+      dressSideRoom(pen,n,level,craft);
+      if(!covered)bedStone(pen,n,level,map.nodes[0]);
+      if(touchUI)yield;
+    }
   }
   const banks=landscapeBanks(map);
   if(material&&stone)polishStone(pen,area,level);
