@@ -3868,6 +3868,21 @@ function windowLight(q,w,h){
   }
   q.globalCompositeOperation="destination-out";q.fillStyle="#000";
   q.fillRect(0,247,w,8);q.fillRect(0,344,w,5);
+  // The ribs and quatrefoils share the actual window's projection.
+  q.lineWidth=4;q.strokeStyle="#000";
+  for(const k of [-1,0,1]){
+    const x=w/2+k*84,y=469-Math.abs(k)*56;
+    q.fillRect(x-2,0,4,y-105);
+    q.beginPath();
+    for(const dir of [-1,1]){
+      q.moveTo(x,y-114);q.bezierCurveTo(x,y-88,x+dir*18,y-78,x+dir*36,y-69);
+      q.moveTo(x,y-114);q.bezierCurveTo(x,y-158,x+dir*25,y-157,x+dir*37,y-178);
+    }
+    q.stroke();
+    for(let i=0;i<4;i++){
+      q.beginPath();q.arc(x+Math.sin(i*PI/2)*12,y-58+Math.cos(i*PI/2)*15,12,0,TAU);q.stroke();
+    }
+  }
 }
 // Reflected fire is cut by the rough face of the stone. It is baked
 // before the abyss is removed, so it cannot float off the ledge.
@@ -3915,8 +3930,21 @@ function fireOnStone(p,map,level){
   }
   p.restore();
 }
+// Feather the shadow into connecting passages instead of ending at the door.
+function rakeStone(p,level){
+  const hot=level===0||level===3||level===6;
+  p.save();
+  const dark=p.createRadialGradient(-255,158,41,-207,131,374);
+  dark.addColorStop(0,hot?"#120c19bf":"#080e1bae");
+  dark.addColorStop(.42,hot?"#150c1b90":"#0a0e1e91");
+  dark.addColorStop(.78,"#120e182f");dark.addColorStop(1,"#120e1800");
+  p.fillStyle=dark;p.fillRect(-584,-247,750,756);
+  p.globalCompositeOperation="screen";
+  const bounce=p.createRadialGradient(-288,120,2,-288,120,211);
+  bounce.addColorStop(0,hot?"#d9662c36":"#497fa02c");bounce.addColorStop(1,"#59322b00");
+  p.fillStyle=bounce;p.fillRect(-501,-93,426,426);p.restore();
+}
 function finishStone(p,level,map){
-  fireOnStone(p,map,level);
   const stamp=scenicPlate("lancets",320,500,windowLight);
   const light=skylight[level];
   if(level!==lightLevel){
@@ -3937,6 +3965,7 @@ function finishStone(p,level,map){
     p.fillStyle=pool;p.fillRect(-418,-436,836,836);
 
     p.scale(sign,1);
+    rakeStone(p,level);
     const fall=p.createRadialGradient(134,-96,12,134,-96,326);
     fall.addColorStop(0,light+"4f");fall.addColorStop(.62,light+"17");fall.addColorStop(1,light+"00");
     p.globalCompositeOperation="soft-light";p.fillStyle=fall;p.fillRect(-171,-417,630,630);
@@ -3944,11 +3973,12 @@ function finishStone(p,level,map){
       p.transform(1,0,-.64,1,0,0);
       p.globalAlpha=n.form==="nave"?.31:.69;
       p.globalCompositeOperation="overlay";p.drawImage(lit,-74,-356,317,616);
-      p.globalAlpha=n.form==="nave"?.13:.32;
+      p.globalAlpha=n.form==="nave"?.14:.49;
       p.globalCompositeOperation="lighter";p.drawImage(lit,-74,-356,317,616);
     }
     p.restore();
   }
+  fireOnStone(p,map,level);
 }
 let lightLevel=-1;
 
@@ -4139,10 +4169,10 @@ function lowerArcade(p,w,h){
     sill.addColorStop(0,"#0d0910ae");sill.addColorStop(.29,"#00000000");sill.addColorStop(1,"#08070df8");
     p.fillStyle=sill;p.fillRect(0,y+326,w,38);
   }
-  // Warm reflected light between the two rows of arches.
-  const air=p.createRadialGradient(233,384,3,233,384,231);
-  air.addColorStop(0,"#e39a5442");air.addColorStop(.48,"#9b593733");air.addColorStop(1,"#6e433300");
-  p.fillStyle=air;p.fillRect(0,132,w,490);
+  const air=scenicPlate("vault-air",442,728,vaultAir);
+  if(air){
+    p.save();p.globalCompositeOperation="screen";p.drawImage(air,0,0,w,h);p.restore();
+  }
   const shade=p.createRadialGradient(w/2,339,80,w/2,339,315);
   shade.addColorStop(0,"#100e1800");shade.addColorStop(.6,"#0b0a1645");shade.addColorStop(1,"#070610e6");
   p.fillStyle=shade;p.fillRect(0,0,w,h);
@@ -4219,6 +4249,107 @@ function bronzeBearing(p,w,h){
   for(let i=0;i<6;i++)p.lineTo(Math.cos(i*PI/3)*11,Math.sin(i*PI/3)*11);
   p.closePath();p.fillStyle=steel;p.fill();disk(5,"#291d1a");
 }
+// The bell hangs from a cantilever on the outside wall only. The
+// entire 110 x 220 swing envelope stays clear of the projecting piers.
+const hoistPlans=new WeakMap();
+function hoists(map){
+  let plan=hoistPlans.get(map);
+  if(plan)return plan;
+  plan=[];
+  for(const n of map.nodes){
+    if(map.nodes.some(b=>b.ty===n.ty&&b.left<n.left))continue;
+    const x=n.left*TILE-166,y=n.y-169;
+    // Account for the sill, neighbouring balconies and the full travel
+    // of the clapper, including on maps with a wider nave.
+    let clear=true;
+    for(let j=Math.max(0,Math.floor((y-271)/TILE));j<=Math.min(MAZE_ROWS-1,Math.floor((y+220+178)/TILE))&&clear;j++){
+      for(let i=Math.max(0,Math.floor((x-158)/TILE));i<=Math.floor((x+158)/TILE);i++){
+        const k=tileIndex(i,j);
+        if(map.cells[k]||map.features[k]===1||map.features[k]===2){clear=false;break}
+      }
+    }
+    if(clear)plan.push({x,y});
+  }
+  hoistPlans.set(map,plan);return plan;
+}
+function bellBracket(p,w,h){
+  const a=masonryAtlas();
+  p.save();p.translate(41,17);p.rotate(.53);
+  p.drawImage(a,635,862,598,100,0,0,152,14);
+  p.fillStyle="#0f0b19a6";p.fillRect(0,0,152,14);p.restore();
+  p.drawImage(a,633,866,613,108,0,0,188,28);
+  p.fillStyle="#160e1e77";p.fillRect(0,0,188,28);
+  p.fillStyle="#e6b57286";p.fillRect(0,27,188,1.6);
+  p.drawImage(a,819,97,61,92,8,1,30,42);
+  p.fillStyle="#0d0a12";p.beginPath();p.arc(23,34,6,0,TAU);p.fill();
+  p.strokeStyle="#ae7946";p.lineWidth=1.4;p.stroke();
+}
+function drawSuspendedBells(t){
+  for(const {x,y} of hoists(floor)){
+    if(!inView(x,y+91,250))continue;
+    const bell=towerBellPlate(),arm=scenicPlate("bell-arm",188,117,bellBracket);
+    if(!bell||!arm)continue;
+    ctx.save();ctx.translate(x,y);
+    // Open air behind the lip and clapper. No central bearing.
+    glow(0,162,144,"#f58c385e");
+    ctx.drawImage(arm,-23,-34);
+    ctx.rotate(.032*Math.sin(1.13*t+y*.017));
+    ctx.drawImage(bell,-52,0,104,208);
+    ctx.restore();
+  }
+}
+// Two light sources in the same room section: silver top light behind
+// the arch, and reflected furnace light coming from below the grating.
+function vaultAir(p,w,h){
+  const bloom=(x,y,r,c0,c1)=>{
+    const g=p.createRadialGradient(x,y,1,x,y,r);
+    g.addColorStop(0,c0);g.addColorStop(.42,c1);g.addColorStop(1,c1.slice(0,7)+"00");
+    p.fillStyle=g;p.fillRect(0,0,w,h);
+  };
+  bloom(216,186,202,"#8cbbc4c2","#56859e75");
+  bloom(222,496,214,"#ffc988cb","#ec703b8d");
+  p.save();p.translate(195,54);p.transform(1,0,-.27,1,0,0);
+  for(const [x,half,alpha] of [[0,56,.44],[75,32,.32],[120,6,.46],[28,7,.34],[-50,13,.35]]){
+    const beam=p.createLinearGradient(x-half,0,x+half,0);
+    beam.addColorStop(0,"#a6d4ed00");beam.addColorStop(.48,"#bfdce9");beam.addColorStop(1,"#9fc7da00");
+    p.globalAlpha=alpha;p.fillStyle=beam;
+    p.fillRect(x-half,0,2*half,545);
+  }
+  p.restore();
+  p.globalCompositeOperation="destination-in";
+  const fade=p.createLinearGradient(0,0,0,h);
+  for(const [s,c] of [[0,"#0000"],[.23,"#000"],[.45,"#0005"],[.53,"#0004"],[.69,"#000"],[.93,"#0008"],[1,"#0000"]])fade.addColorStop(s,c);
+  p.fillStyle=fade;p.fillRect(0,0,w,h);
+  const width=p.createLinearGradient(0,0,w,0);
+  width.addColorStop(0,"#0000");width.addColorStop(.23,"#000");width.addColorStop(.77,"#000");width.addColorStop(1,"#0000");
+  p.fillStyle=width;p.fillRect(0,0,w,h);
+}
+function furnaceDraft(x,y,phase,t){
+  if(slowMobile)return;
+  const cloud=scenicPlate("mist-bank",208,92,mistBank);
+  const heated=cloud&&scenicPlate("draft",208,92,(p,w,h)=>{
+    p.drawImage(cloud,0,0);p.globalCompositeOperation="source-in";
+    const g=p.createLinearGradient(0,0,0,h);
+    g.addColorStop(0,"#b79f91");g.addColorStop(.63,"#ff9b4a");g.addColorStop(1,"#fb5329");
+    p.fillStyle=g;p.fillRect(0,0,w,h);
+  });
+  ctx.save();ctx.globalCompositeOperation="lighter";
+  if(heated)for(let k=0;k<2;k++){
+    const u=(t*.079+phase+k*.5)%1;
+    ctx.globalAlpha=.57*Math.sin(u*PI);
+    ctx.drawImage(heated,x-207+51*Math.sin(phase+4*u),y+464-u*233,420,250);
+  }
+  ctx.fillStyle="#ffb86d";
+  for(let n=0;n<(touchUI?12:27);n++){
+    const q=(n*.618+phase+t*(.095+.018*(n%7)))%1;
+    const px=x+((n*87+phase*55)%302)-151+Math.sin(9*q+3*n)*14;
+    const py=y+565-367*q;
+    ctx.globalAlpha=Math.sin(q*PI)*(.69+.25*Math.sin(n+t*4));
+    ctx.fillRect(px,py,n%5?.92:1.7,n%3?1.7:3.9);
+    if(!(n%7))glow(px,py,8,"#ff6823b3");
+  }
+  ctx.restore();
+}
 function drawVaultInterior(atlas){
   ctx.fillStyle="#0d0b13";ctx.fillRect(camera.x-12,camera.y-12,W+24,H+24);
   const vault=scenicPlate("lower-arcade",442,728,lowerArcade);
@@ -4241,20 +4372,13 @@ function drawVaultInterior(atlas){
       const x=o.x+i*vaultSpan;
       if(x-vaultSpan/2>camera.x+W+16)break;
       ctx.drawImage(vault,x-vaultSpan/2,y,vaultSpan+.35,vaultRise+.35);
-      if(!(i&1)||!frame||!brass)continue;
-      // A whole column shares one axis. No change at a north/south seam.
-      const sign=(i&2)?-1:1,cx=x+sign*51,cy=y+312;
+      if(!(i&1))continue;
+      if(y+725>camera.y&&y+192<camera.y+H)furnaceDraft(x,y,2+Math.abs(3*i+j)*.237,t);
+      // Only a winding wheel needs a bearing. The other shaft is open.
+      if((i&2)||!frame||!brass)continue;
+      const cx=x+51,cy=y+312;
       if(cx+158<camera.x-12||cx-158>camera.x+W+12)continue;
       ctx.drawImage(frame,cx-158,y,316,vaultRise+.35);
-      if(sign<0){
-        const bell=towerBellPlate();
-        if(bell){
-          ctx.save();ctx.translate(cx,y+59);
-          ctx.rotate(.022*Math.sin(t*.84+j));ctx.globalAlpha=.86;
-          ctx.drawImage(bell,-90,0,180,360);ctx.restore();
-        }
-        continue;
-      }
       if(cy+147<camera.y||cy-147>camera.y+H)continue;
       ctx.save();ctx.translate(cx,cy);ctx.scale(1,.91);
       // The rear edge gives the turning rim thickness. Its bearing is fixed.
@@ -4265,6 +4389,7 @@ function drawVaultInterior(atlas){
       ctx.restore();
     }
   }
+  drawSuspendedBells(t);
 }
 
 // The gallery above the playing surface uses the same bays as the
@@ -4287,9 +4412,15 @@ function galleryWall(a){
         q.strokeStyle="#0d0a10";q.lineWidth=12;q.stroke();
         q.strokeStyle="#94724a";q.lineWidth=3;q.stroke();
         const g=q.createLinearGradient(0,-rise,0,0);
-        g.addColorStop(0,"#521a19");g.addColorStop(.48,"#ea7922");
-        g.addColorStop(.7,"#ffe498");g.addColorStop(1,"#69232a");
+        g.addColorStop(0,"#53181a");g.addColorStop(.31,"#b34419");g.addColorStop(.54,"#ffae31");
+        g.addColorStop(.71,"#fff5bd");g.addColorStop(.88,"#ff9b39");g.addColorStop(1,"#632121");
         q.fillStyle=g;q.fill();q.clip();
+        q.strokeStyle="#733720b9";q.lineWidth=1.3;
+        q.beginPath();
+        for(let y=-rise-24;y<54;y+=20)for(const s of [-1,1]){
+          q.moveTo(-24,y);q.lineTo(24,y+48*s);
+        }
+        q.stroke();
         q.strokeStyle="#25141ad9";q.lineWidth=3.5;
         q.beginPath();
         for(const side of [-1,1]){
@@ -4303,7 +4434,7 @@ function galleryWall(a){
         q.stroke();q.restore();
       }
       const g=q.createRadialGradient(240,128,3,240,128,134);
-      g.addColorStop(0,"#ffae546f");g.addColorStop(1,"#ff961e00");
+      g.addColorStop(0,"#ffca699f");g.addColorStop(.46,"#ff902547");g.addColorStop(1,"#ff961e00");
       q.fillStyle=g;q.fillRect(105,0,270,h);
     }
 
@@ -4529,6 +4660,12 @@ function cutwater(p,w,h){
   const haze=p.createLinearGradient(0,50,0,h);
   haze.addColorStop(0,"#07051305");haze.addColorStop(.4,"#0704117a");haze.addColorStop(1,"#0b0617ec");
   p.globalCompositeOperation="source-atop";p.fillStyle=haze;p.fillRect(0,0,w,h);
+  // Keep the ember rim on the return face of the stone.
+  const rim=p.createRadialGradient(143,289,1,143,289,137);
+  rim.addColorStop(0,"#ff975594");rim.addColorStop(.31,"#d856274f");rim.addColorStop(1,"#f8651700");
+  p.fillStyle=rim;p.fillRect(0,150,w,279);
+  p.fillStyle="#ffb9638a";p.fillRect(101,195,2,168);
+  p.fillStyle="#ffdc95";p.fillRect(59,218,4,17);
   const veil=p.createLinearGradient(0,0,0,h);
   veil.addColorStop(0,"black");veil.addColorStop(.36,"black");veil.addColorStop(1,"#0000");
   p.globalCompositeOperation="destination-in";p.fillStyle=veil;p.fillRect(0,0,w,h);
@@ -4568,6 +4705,16 @@ function* buildStoneEdges(p,a,map,level,banks,wall){
     const shadow=q.createLinearGradient(0,0,0,h);
     shadow.addColorStop(0,"#02011233");shadow.addColorStop(.75,"#03031386");shadow.addColorStop(1,"#030313cf");
     q.fillStyle=shadow;q.fillRect(0,0,w,h);
+    // The grating sits inside the stone reveal and lights its lower lip.
+    const grate=q.createLinearGradient(0,95,0,218);
+    grate.addColorStop(0,"#761d1100");grate.addColorStop(.34,"#c8461fcb");
+    grate.addColorStop(.6,"#ffcb68");grate.addColorStop(.71,"#fff1ac");grate.addColorStop(1,"#bd431300");
+    q.fillStyle=grate;
+    for(let i=-1;i<=1;i++)q.fillRect(86+i*9,99+Math.abs(i)*19,5,117-Math.abs(i)*21);
+    q.fillStyle="#1c0d12";q.fillRect(72,145,35,3);q.fillRect(72,186,35,4);
+    const heat=q.createRadialGradient(88,174,3,88,174,84);
+    heat.addColorStop(0,"#ffb255a6");heat.addColorStop(.28,"#fe682963");heat.addColorStop(1,"#b92e1400");
+    q.fillStyle=heat;q.fillRect(0,90,w,168);
     const veil=q.createLinearGradient(0,0,0,h);
     veil.addColorStop(0,"#000");veil.addColorStop(.28,"#000");veil.addColorStop(.7,"#0007");veil.addColorStop(1,"#0000");
     q.globalCompositeOperation="destination-in";q.fillStyle=veil;q.fillRect(0,0,w,h);
@@ -4817,7 +4964,7 @@ function clerestory(n,time){
   const beam=scenicPlate("daylight",192,320,sunShafts);
   if(beam){
     ctx.save();ctx.transform(1,0,-.64,1,0,0);
-    ctx.globalAlpha=(boss?.15:.33)*strength;
+    ctx.globalAlpha=(boss?.18:.47)*strength;
     ctx.drawImage(beam,-66+4*Math.sin(phase),-399,327,623);
     ctx.restore();
   }
@@ -4922,6 +5069,14 @@ function drawFirelight(time,color){
     if(!inView(x,y,96))continue;
     const t=time*7+x*.31+y*.83,f=Math.sin(t)+.5*Math.sin(2.27*t);
     glow(x,y-11,76+f*9,color+"48");
+    if(!touchUI){
+      const u=(time*.31+x*.01)%1;
+      const haze=scenicPlates.get("draft");
+      if(haze){
+        ctx.globalAlpha=.28*Math.sin(u*PI);
+        ctx.drawImage(haze,x-64-29*u,y-72-97*u,127,92);ctx.globalAlpha=1;
+      }
+    }
     for(let i=-1;i<=1;i++){
       const a=x+i*7,v=t+i*4,h=(i?19:33)+6*Math.sin(v)+f*3,w=5*Math.cos(v*.7);
       ctx.beginPath();ctx.moveTo(a-4,y);
@@ -5845,9 +6000,9 @@ function castHeroOnStone(actor,time){
 function towerBellPlate(){
   return scenicPlate("tower-bell",400,800,p=>{
     p.scale(2,2);p.translate(100,0);
-    const ink="#0b0912",gold="#fdb967";
+    const ink="#0b0912",gold="#ffda88";
     const metal=p.createLinearGradient(-86,0,86,0);
-    [ink,"#38242a","#19131a","#090912","#120d14","#342127","#845037","#32191a",gold].forEach((c,i)=>metal.addColorStop(i/8,c));
+    [ink,"#72402b","#38282b","#151520","#251c26","#77513a","#d78a3b","#532c1d",gold].forEach((c,i)=>metal.addColorStop(i/8,c));
     function oval(x,y,a,b,fill,edge=ink,w=2){
       p.beginPath();p.ellipse(x,y,a,b,0,0,Math.PI*2);
       p.fillStyle=fill;p.fill();p.strokeStyle=edge;p.lineWidth=w;p.stroke();
@@ -5882,33 +6037,12 @@ function towerBellPlate(){
       p.strokeStyle=ink;p.lineWidth=6;p.stroke();p.strokeStyle=metal;p.lineWidth=3.3;p.stroke();
     }
     oval(0,363,90,15,ink,metal,5);
-    oval(0,364,77,10,"#180e16","#70341e");
+    oval(0,364,77,10,"#180e16","#b06a2c");
+    p.beginPath();p.ellipse(0,362,87,13,0,0,PI);p.strokeStyle="#f5ae53";p.lineWidth=1.8;p.stroke();
     oval(0,376,13,18,metal);
     p.beginPath();p.ellipse(0,376,14,18,0,.1,1.7);p.strokeStyle=gold;p.stroke();
   });
 }
-function drawTowerWings(t,progress,sideDrift=0){
-  const bell=towerBellPlate();
-  if(!bell)return;
-  for(const sign of [1,-1]){
-    const s=Math.min(W*.19/201,H/385)*(sign>0?1:.77);
-    ctx.save();ctx.translate(sign>0?0:W,0);ctx.scale(sign*s,s);
-    ctx.translate(93-progress*(sign>0?118:96)+sign*clamp(sideDrift,-12,12),0);
-    const wind=Math.sin(t*3+sign)*19;
-    ctx.beginPath();ctx.moveTo(-120,-5);ctx.lineTo(-32,-5);
-    ctx.bezierCurveTo(-43,139,-109,274,-58+wind,406);
-    ctx.lineTo(-85+wind,376);ctx.lineTo(-65+wind,492);
-    ctx.bezierCurveTo(-144,417,-89,246,-120,-5);
-    const silk=ctx.createLinearGradient(-118,0,-42,0);
-    ["#080710","#461022","#190915","#83172b","#250e19"].forEach((c,i)=>silk.addColorStop(i/4,c));
-    ctx.fillStyle=silk;ctx.fill();ctx.strokeStyle="#ae5631";ctx.lineWidth=1.3;ctx.stroke();
-    ctx.rotate(.034*Math.sin(t*2+sign));
-    ctx.drawImage(bell,-100,sign>0?-105:-181,200,400);
-    ctx.restore();
-  }
-}
-
-
 // A crown of chased brass feathers. Each vane pivots independently about
 // the shoulder. The enamel, raised rib and edge reflection share a single atlas.
 function gildedFeather(p,w,h){
@@ -5980,17 +6114,6 @@ function procession(){
   ctx.restore();
   showSeraph(x,y-42,open,alpha*.82,.96+.06*Math.sin(3*t));
 }
-function drawBelfryForeground(){
-  if(smallMotion||slowMobile||scene>=2.3||!arrivalFloors.has(floor))return;
-  const origin=floor.nodes[0],drift=origin.x-player.x;
-  const visibility=(1-poseEase((scene-1.06)/1.24))*clamp(1-Math.abs(drift)/200,0,1);
-  if(visibility<.01)return;
-  ctx.save();ctx.translate(camera.x,camera.y);
-  ctx.globalAlpha=visibility;
-  drawTowerWings(scene,poseEase(scene/1.91),drift*.2);
-  ctx.restore();
-}
-
 function drawPlayer(actor=heroFrame(player)){
   const p=player;
   groundShadow(p.x,p.y,22,false);
@@ -6352,7 +6475,6 @@ function draw(){
   drawWeaponCombat(actor);
   drawEffects(actor);
   drawMist();
-  drawBelfryForeground();
   const fade=descent&&state==="descend"?1-descent.time/.36:touchUI&&stage===0?0:Math.max(0,1-scene/.48);
   if(fade>0){ctx.fillStyle=`rgba(9,7,13,${clamp(fade,0,1)})`;ctx.fillRect(camera.x,camera.y,W,H)}
   if(flash>0&&!smallMotion){const g=ctx.createRadialGradient(player.x,player.y,H*.23,player.x,player.y,H*.68);g.addColorStop(0,"#e5263900");g.addColorStop(1,`rgba(196,24,48,${flash*.9})`);ctx.fillStyle=g;ctx.fillRect(camera.x,camera.y,W,H)}
