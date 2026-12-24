@@ -6767,6 +6767,13 @@ function forgeThreshold(p,gate,level,open,stone){
       p.lineWidth=2.1;p.strokeStyle=band(-3,6,"#ad9270","#513a30","#72564a","#2c2420");p.stroke();
       p.restore();
     }
+    // Clamp the last link into each existing iron strap.
+    for(const side of [-1,1]){
+      const x=side*end,y=side<0?y1:y2;
+      fill(x-3.5,y-4,7,10,"#09070abc");
+      fill(x-3,y-4,6,8,band(y-4,8,"#746356","#302b2a","#19171b","#493e35"));
+      rivet(x,y,1.35);
+    }
   }
   if(!open){
     fill(-r-7,-35,span+14,91,band(-35,91,"#05040a00","#0504099c","#06040bde","#05040bbc","#05040c00"));
@@ -6788,14 +6795,6 @@ function forgeThreshold(p,gate,level,open,stone){
       }
     }else if(boss){chain(-14,10,6);chain(11,-14,5)}
     else chain(-11,-10,13);
-    // The hanging lock follows gravity, even on a vertical gate.
-    p.save();if(gate.upright)p.rotate(-PI/2);
-    p.rotate((rnd()-.5)*.19);fill(-8,1,18,18,"#08060c94");
-    p.beginPath();p.arc(0,-2,5,Math.PI,TAU);p.lineWidth=4;p.strokeStyle="#160f11";p.stroke();
-    p.lineWidth=2;p.strokeStyle="#89765c";p.stroke();
-    block(0,-2,15,15,2,"#1b151850");
-    fill(-6,-1,12,12,band(-1,12,"#a78a60","#544439","#2f2420","#19131b"));
-    fill(-1,4,2,5,"#0c090c");p.beginPath();p.arc(0,4,1.75,0,TAU);p.fillStyle="#0c090c";p.fill();p.restore();
   }else{
     for(const y of [-8,7]){
       fill(-r,y,span,2.7,"#0c0a1291");fill(-r,y+2.6,span,.95,"#a08c7066");
