@@ -295,6 +295,16 @@ function restoreExpedition(){
   }catch{clearRunStorage();return false}
   ({stage,route,kills,cleared,elapsed,scene,player,floor,chamber,descent,pulse,nextPulse,pulseIndex,acquired,previousRelicOffer,
     foes,shots,spawns,orbs,weaponBolts,weaponFields,hitStop}=run);
+  // Older saves kept blocked trench tiles in the room grid. Preserve
+  // the room ID and restore its floor without touching any door seals.
+  for(const n of floor.nodes)if(n.form==="rift"){
+    for(let y=n.top;y<n.bottom;y++){
+      const k=tileIndex(n.tx+3*n.flip,y);
+      if(floor.features[k]!==2)continue;
+      floor.features[k]=0;floor.cells[k]=2;floor.owners[k]=n.number;
+      floor.viewTile=-1;
+    }
+  }
   player.ultRefund=acquired.reduce((total,relic)=>total+(BELL_RELIC_REFUND[relic.id]??0),0);
   for(const e of foes)if(isFinalBossSentinel(e.id,e.homeRoom)){
     e.damage=beasts.sentinel.damage;
@@ -1622,7 +1632,7 @@ function landscapeBanks(map){
       let start=-1;
       for(let col=1;col<cols;col++){
         const k=across?tileIndex(col,row):tileIndex(row,col);
-        const wall=map.cells[k]&&!map.cells[k+offset]&&map.features[k+offset]!==1&&map.features[k+offset]!==2;
+        const wall=map.cells[k]&&!map.cells[k+offset]&&map.features[k+offset]!==1;
         if(wall&&start<0)start=col;
         if(!wall&&start>=0){
           const u=side<2?start:col,v=row+(side===1||side===2?1:0);
@@ -2231,13 +2241,13 @@ function polishStone(p,area,level){
 }
 
 function cutAbyss(p,map,level){
-  // Mask only non-walkable runs. Internal pillars and fissures retain a floor.
+  // Mask only non-walkable runs. Internal pillars retain a floor.
   p.beginPath();
   for(let y=0;y<MAZE_ROWS;y++){
     let start=-1;
     for(let x=0;x<=MAZE_COLS;x++){
       const k=tileIndex(x,y);
-      const empty=x<MAZE_COLS&&!map.cells[k]&&map.features[k]!==1&&map.features[k]!==2;
+      const empty=x<MAZE_COLS&&!map.cells[k]&&map.features[k]!==1;
       if(empty&&start<0)start=x;
       else if(!empty&&start>=0){
         p.rect(start*TILE,y*TILE,(x-start)*TILE,TILE);start=-1;
@@ -2568,10 +2578,7 @@ function roomCuts(n,level,atlas,density){
       }
       break;
     case "rift":
-      // Align the split with the actual chasm at x=3 tiles. The bridges
-      // and the open void are painted later and stay on top of the fault.
       lay(3,-51,4,541,480,turn?1.5:-.1,.65);
-      lay(2,3*TILE,0,338,552,0,.84);
       break;
   }
   return cuts;
@@ -3047,8 +3054,8 @@ function drawBasicTerrain(img){
     const i=tileIndex(x,y), cells=floor.cells, feature=floor.features[i];
     if(cells[i])continue;
     const wall=cells[i-MAZE_COLS]||cells[i+MAZE_COLS]||cells[i-1]||cells[i+1];
-    if(!wall&&feature!==1&&feature!==2)continue;
-    ctx.fillStyle=feature===1?"#4d3d49":feature===2?"#07060a":"#332b35";
+    if(!wall&&feature!==1)continue;
+    ctx.fillStyle=feature===1?"#4d3d49":"#332b35";
     ctx.fillRect(x*TILE+1,y*TILE+1,TILE-2,TILE-2);
   }
 }
@@ -3305,7 +3312,7 @@ function confineDaylight(map){
       let start=-1;
       for(let x=0;x<=MAZE_COLS;x++){
         const k=tileIndex(x,y);
-        const inside=x<MAZE_COLS&&(map.cells[k]||map.features[k]===1||map.features[k]===2);
+        const inside=x<MAZE_COLS&&(map.cells[k]||map.features[k]===1);
         if(inside&&start<0)start=x;
         else if(!inside&&start>=0){
           mask.rect(start*TILE-3,y*TILE-3,(x-start)*TILE+6,TILE+6);start=-1;

@@ -11,7 +11,7 @@ const roomForms={
   landing:{name:"阶梯前庭",crop:[.13,.25,.71,.58]},
   nave:{name:"多层主殿",crop:[.14,.12,.72,.75]},
   cloister:{name:"四柱回廊",crop:[.26,.3,.48,.58]},
-  rift:{name:"断层双桥",crop:[.08,.43,.78,.45]},
+  rift:{name:"回响石厅",crop:[.08,.43,.78,.45]},
   chapel:{name:"偏殿龛室",crop:[.38,.18,.56,.61]},
   switchback:{name:"错台长廊",crop:[.28,.16,.62,.67]},
   basin:{name:"阶环沉庭",crop:[.14,.31,.73,.5]},
@@ -23,7 +23,6 @@ function roomFeature(form,x,y,w,h,flip){
   const u=x*flip;
   const corner=Math.abs(x)>=w-1&&Math.abs(y)>=h-1;
   if(form==="cloister"&&Math.abs(x)===3&&Math.abs(y)===2)return 1;
-  if(form==="rift"&&x===3*flip&&(y===0||Math.abs(y)>=3)&&Math.abs(y)<h)return 2;
   if(form==="archives"&&u===-3&&y>=1&&y<=3)return 1;
   if(form==="switchback"&&Math.abs(x)>=3&&Math.abs(x)<=4&&Math.abs(y)===2&&x*y*flip>0)return 1;
   if(form==="chapel"&&u>=3&&y>=2&&y<=3)return 3;
@@ -340,14 +339,6 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
     pen.fillStyle="#100b16a2";pen.fillRect(x,y+3,w,h+3);
     pen.fillStyle=accent+"7b";pen.fillRect(x,y,w,1.5);
   }
-  function lantern(x,y,tint){
-    const glow=pen.createRadialGradient(x,y,0,x,y,52);
-    glow.addColorStop(0,tint+"86");glow.addColorStop(.33,tint+"3c");glow.addColorStop(1,tint+"00");
-    pen.fillStyle=glow;pen.fillRect(x-52,y-52,104,104);
-    ellipse(x,y+5,10,5,"#0f0b15c9");
-    ellipse(x,y,6,4,tint+"cf","#30212a",2);
-    ellipse(x,y-1,2.6,1.7,"#fff1c4");
-  }
   function inlay(x,y,r,tint,points){
     pen.save();pen.translate(x,y);pen.scale(1,.92);
     const slate=pen.createRadialGradient(0,0,0,0,0,r);
@@ -384,7 +375,7 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
     const rake=(n.flip>0?-.36:.36);
     // With continuous stone, keep the passages and physical obstacles.
     // The painted motifs and beams are for the fallback artwork.
-    if(!sculpted||n.form==="rift"){
+    if(!sculpted){
     const lighting=pen.createRadialGradient(n.x,n.y,0,n.x,n.y,Math.min(w,h)*.48);
     lighting.addColorStop(0,tint+"14");lighting.addColorStop(1,tint+"00");
     pen.fillStyle=lighting;pen.fillRect(left,top,w,h);
@@ -392,7 +383,6 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
     switch(n.form){
       case "landing":
       case "nave":{
-        if(sculpted)break;
         const nave=n.form==="nave",half=nave?100:70;
         const axis=n.y,rad=nave?193:139;
         const cloth=pen.createLinearGradient(n.x-half,top,n.x+half,top);
@@ -427,22 +417,6 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
         ellipse(n.x-18,n.y+18,119,72,null,tint+"38",1.2);
         for(let i=0;i<6;i++)ellipse(n.x+(i%2?1:-1)*(29+22*i),n.y-33+(i*21)%89,32-i*2,5,null,tint+"46");
         break;
-      case "rift":{
-        const fault=(n.tx+3*n.flip+.5)*TILE;
-        const cold=pen.createLinearGradient(fault-79,n.y,fault+75,n.y);
-        cold.addColorStop(0,tint+"00");cold.addColorStop(.40,tint+"36");cold.addColorStop(.60,tint+"36");cold.addColorStop(1,tint+"00");
-        pen.fillStyle=cold;pen.fillRect(fault-79,n.y-h*.42,154,h*.84);
-        for(const direction of [-1,1]){
-          const y=n.y+direction*78;
-          pen.fillStyle="#28232f";pen.fillRect(fault-57,y-36,114,72);
-          for(let x=-52;x<53;x+=14){pen.fillStyle=tint+"56";pen.fillRect(fault+x,y-34,2,68)}
-          for(const side of [-1,1]){
-            stripe(fault-61,y+side*39,122,4,tint);
-            lantern(fault+side*61,y-32,tint);
-          }
-        }
-        break;
-      }
       case "cloister":
         pen.strokeStyle=tint+"6f";pen.lineWidth=3;pen.strokeRect(n.x-128,n.y-102,256,204);
         pen.strokeStyle=tint+"38";pen.strokeRect(n.x-118,n.y-92,236,184);
@@ -582,25 +556,15 @@ function paintRoomFeatures(pen,map,level,color,nodes=map.nodes,sculpted=false){
     pen.restore();
     for(let y=n.top;y<n.bottom;y++)for(let x=n.left;x<n.right;x++){
       const k=tileIndex(x,y), type=map.features[k];
-      if(type!==1&&type!==2&&type!==3)continue;
+      if(type!==1&&type!==3)continue;
       const px=x*TILE,py=y*TILE;
-      if(type===2){
-        const pit=pen.createLinearGradient(px,py,px+TILE,py);
-        pit.addColorStop(0,tint+"52");pit.addColorStop(.18,"#130f1b");pit.addColorStop(.58,"#080710");pit.addColorStop(1,tint+"43");
-        pen.fillStyle=pit;pen.fillRect(px,py,TILE,TILE);
-        pen.fillStyle="#120d19";pen.fillRect(px+3,py+3,4,TILE-6);pen.fillRect(px+TILE-7,py+3,4,TILE-6);
-        if((x+y)%2)ellipse(px+25,py+27,15,4,color+"24");
+      if(type===3){
+        const inward=Math.sign(n.tx-x),up=Math.sign(n.ty-y);
+        if(!map.cells[k+inward]||!map.cells[k+up*MAZE_COLS])continue;
+        paintBrazier(pen,px+26,py+22,color,true);
       }else{
-        if(type===3){
-          // Return the corners to the underlying landscape; the outer wall already follows this cut.
-
-          const inward=Math.sign(n.tx-x),up=Math.sign(n.ty-y);
-          if(!map.cells[k+inward]||!map.cells[k+up*MAZE_COLS])continue;
-          paintBrazier(pen,px+26,py+22,color,true);
-        }else{
-          ellipse(px+31,py+43,32,12,"#10091194");
-          paintBrazier(pen,px+26,py+20,color,n.form==="nave");
-        }
+        ellipse(px+31,py+43,32,12,"#10091194");
+        paintBrazier(pen,px+26,py+20,color,n.form==="nave");
       }
     }
   }
