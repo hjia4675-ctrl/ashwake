@@ -1975,6 +1975,218 @@ function reliefAtlas(){
 }
 let reliefLevel=-1;
 function hasSeal(n){return n.form==="landing"||n.form==="nave"}
+// Shallow floorwork, baked once below the surface grain, shadows and light.
+// Coordinates are relative to the actual pillars and breaches of each form.
+function dressSideRoom(p,n,level){
+  if(hasSeal(n))return;
+  let seed=(n.tx*991+n.ty*167+level*1453+n.number*379)>>>0;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const tone=["#d19a60","#85bbbc","#bdba73","#d28e5b","#b3c9d8","#b296c6","#d79673"][level];
+  p.save();p.translate(n.x,n.y);p.scale(n.flip,1);
+  const metal=p.createLinearGradient(-214,-113,214,145);
+  ["#644933",tone,"#8a7463","#dec491","#766350",tone,"#694f3c"].forEach((v,i)=>metal.addColorStop(i/6,v));
+  p.lineJoin="round";p.lineCap="round";
+  const incise=(width=1,amount=.42,ink=metal)=>{
+    p.globalAlpha=amount*.85;p.strokeStyle="#090712";p.lineWidth=width+2.1;p.stroke();
+    p.globalAlpha=amount;p.strokeStyle=ink;p.lineWidth=width;p.stroke();p.globalAlpha=1;
+  };
+  const path=(points,width,amount,ink)=>{
+    p.beginPath();p.moveTo(...points[0]);
+    for(let i=1;i<points.length;i++)p.lineTo(...points[i]);
+    incise(width,amount,ink);
+  };
+  const leaf=(x,y,angle,len,breadth,shade,amount)=>{
+    p.save();p.translate(x,y);p.rotate(angle);
+    p.beginPath();p.moveTo(0,0);p.quadraticCurveTo(len*.53,-breadth,len,0);
+    p.quadraticCurveTo(len*.49,breadth,0,0);p.closePath();
+    p.fillStyle=shade;p.globalAlpha=amount;p.fill();
+    p.beginPath();p.moveTo(0,0);p.quadraticCurveTo(len*.42,breadth*.1,len*.91,0);
+    p.strokeStyle="#110d19";p.lineWidth=1;p.stroke();p.restore();
+  };
+  switch(n.form){
+    case "cloister":{
+      // Four stone arcade springs meet in an open, clover-shaped court.
+      for(const sx of [-1,1])for(const sy of [-1,1]){
+        p.save();p.scale(sx,sy);
+        for(const d of [0,7]){
+          p.beginPath();p.moveTo(0,137+d);
+          p.bezierCurveTo(51,134+d,85+d,106,91+d,61+d);
+          p.bezierCurveTo(137,58+d,178+d,43,196+d,0);
+          incise(d?1:2.4,d?.3:.45);
+        }
+        p.beginPath();p.moveTo(86,61);p.quadraticCurveTo(105,36,123,46);
+        p.bezierCurveTo(150,60,106,106,83,87);p.bezierCurveTo(70,76,85,59,94,72);
+        incise(1.7,.52);
+        for(let i=0;i<6;i++){
+          const a=i*.24+.09;
+          leaf(156-56*Math.cos(a),104+54*Math.sin(a),1.28-a,17+rnd()*10,7,metal,.27+rnd()*.19);
+        }
+        p.restore();
+      }
+      break;
+    }
+    case "rift":{
+      // Mineral veins split at the two bridge abutments. Short bronze
+      // staples straddle the widest fissures across the old flagstones.
+      for(const side of [-1,1]){
+        let x=132,y=side*12;
+        for(let i=0;i<16;i++){
+          const dx=-12-rnd()*15,dy=side*(4+rnd()*17);
+          const nx=x+dx,ny=y+dy;
+          const split=[[x,y],[x+dx*.68,y+dy*.14],[nx,ny]];
+          path(split,4.2-i*.16,.61-i*.013,"#120f1b");
+          path(split,1.35+rnd()*.95,.64-i*.013,metal);
+          if(i%3===1){
+            path([[nx,ny],[nx-7,ny+side*17],[nx-24,ny+side*23],[nx-35,ny+side*(30+rnd()*35)]],1.25,.44);
+            const u=x+dx*.35,v=y+dy*.08;
+            p.save();p.translate(u,v);p.rotate(-side*.36);
+            p.fillStyle="#0c0b1499";p.fillRect(-4,-11,9,23);
+            p.fillStyle="#ac895c9c";p.fillRect(-2,-11,4,21);
+            p.fillStyle="#e4c5928a";p.fillRect(-3,-11,6,3);p.fillRect(-3,8,6,3);p.restore();
+          }
+          x=nx;y=ny;
+        }
+      }
+      break;
+    }
+    case "chapel":{
+      // A row of leaded lancets. Missing pieces expose the original tile.
+      p.save();p.translate(104,-51);p.rotate(.21);
+      const glass=[tone,"#64878b","#af733e","#cbb599","#645674"];
+      for(let i=-1;i<=1;i++){
+        p.save();p.translate(i*48,0);
+        const top=i===0?-126:-73;
+        p.beginPath();p.moveTo(-21,82);p.lineTo(-21,top+47);
+        p.quadraticCurveTo(-21,top+20,0,top);p.quadraticCurveTo(21,top+20,21,top+47);
+        p.lineTo(21,82);p.closePath();incise(2.7,.51);p.clip();
+        for(let j=-7;j<=4;j++)for(let k=-1;k<=1;k++){
+          if(rnd()<.2)continue;
+          const u=k*21,v=j*24+(k?12:0);
+          p.beginPath();p.moveTo(u,v-11);p.lineTo(u+9.6,v);p.lineTo(u,v+11);p.lineTo(u-9.6,v);
+          p.closePath();p.globalAlpha=.14+rnd()*.18;p.fillStyle=glass[Math.floor(rnd()*glass.length)];p.fill();
+        }
+        p.globalAlpha=1;
+        for(const s of [-1,1]){
+          p.beginPath();p.moveTo(0,82);p.lineTo(0,top+79);
+          p.quadraticCurveTo(0,top+60,s*11,top+52);p.quadraticCurveTo(s*21,top+60,s*21,top+79);
+          incise(1.3,.45);
+        }
+        p.beginPath();p.arc(0,top+36,10,0,TAU);incise(1.6,.52);p.restore();
+      }
+      for(let j=0;j<26;j++){
+        const x=(rnd()-.5)*176,y=85+63*rnd()**2;
+        p.globalAlpha=.18+.23*rnd();p.fillStyle=glass[j%5];
+        p.beginPath();p.moveTo(x,y);p.lineTo(x+1+8*rnd(),y-3);p.lineTo(x+3,y+6*rnd());p.fill();
+      }
+      p.restore();break;
+    }
+    case "switchback":{
+      // An old meander pavement turns with the two offset platforms.
+      for(const side of [-1,1]){
+        p.save();if(side<0)p.rotate(PI);
+        for(const d of [0,22]){
+          path([[252,49-d],[90-d,49-d],[90-d,168+d],[-38,168+d]],1.45,.45);
+        }
+        for(const [x,y,angle,num] of [[104,38,0,5],[79,62,PI/2,4],[60,179,PI,4]]){
+          p.save();p.translate(x,y);p.rotate(angle);
+          for(let i=0;i<num;i++){
+            if(rnd()>.11)path([[0,6],[0,-6],[20,-6],[20,5],[8,5],[8,0],[13,0]],2,.36+rnd()*.13);
+            p.translate(27,0);
+          }
+          p.restore();
+        }
+        p.restore();
+      }
+      break;
+    }
+    case "basin":{
+      // A tide line with overlapping broken wave crests and water lilies.
+      p.save();p.translate(-22,29);p.rotate(-.27);
+      const patina=p.createRadialGradient(-64,48,6,-64,48,164);
+      patina.addColorStop(0,"#345b6261");patina.addColorStop(1,"#24384700");
+      p.fillStyle=patina;p.fillRect(-231,-120,335,335);
+      for(let j=0;j<3;j++){
+        p.beginPath();p.moveTo(-202,12+j*13);
+        p.bezierCurveTo(-148,139+j*11,57,146+j*10,169,38+j*13);incise(j===1?2.3:1.3,.55);
+      }
+      for(let k=0;k<8;k++){
+        const x=-152+k*38,y=100-x*x*.0028;
+        p.save();p.translate(x,y);p.rotate(-.0052*x);
+        for(let i=0;i<3;i++){
+          p.beginPath();p.moveTo(-19,i*4);
+          p.bezierCurveTo(-3,-11-i*4,3,-11-i*4,19,i*4);incise(1.2,.51);
+        }
+        p.restore();
+      }
+      for(let i=0;i<6;i++){
+        const x=-156+i*8,y=18+i*6;
+        p.beginPath();p.moveTo(x,y);p.quadraticCurveTo(x-7,-32,x-61+i*14,-79+15*Math.cos(i));
+        incise(1.6,.48);
+        leaf(x-61+i*14,-79+15*Math.cos(i),-2.15+i*.1,24+rnd()*15,7,tone,.48);
+      }
+      for(const [x,y,r] of [[-113,-6,45],[-68,29,23],[117,25,28]]){
+        for(let k=-3;k<=3;k++)leaf(x,y,k*.47-PI*.5,r*(1-.06*Math.abs(k)),r*.47,metal,.64);
+        p.beginPath();p.ellipse(x,y+2,r*1.25,5,0,0,PI);incise(1.35,.49);
+      }
+      p.restore();break;
+    }
+    case "archives":{
+      // Remnant of a woven runner, with loose brass corner pieces and
+      // a few vellum leaves caught near its fraying hem.
+      p.save();p.translate(129,-2);
+      const dye=[ "#652e29","#24404a","#394431","#713c29","#39485b","#463254","#68282e" ][level];
+      p.globalAlpha=.39;p.fillStyle=dye;
+      p.beginPath();p.moveTo(-59,-188);p.lineTo(59,-188);
+      for(let j=59;j>=-59;j-=2)p.lineTo(j,174-rnd()*10-Math.max(0,15-Math.abs(j+26))*1.7);
+      p.closePath();p.fill();p.globalAlpha=1;
+      for(const s of [-1,1]){
+        path([[s*57,165],[s*57,-184],[-s*57,-184]],2,.41);
+        path([[s*41,154],[s*41,-168],[-s*41,-168]],1.15,.52);
+        for(let j=-155;j<145;j+=18){
+          leaf(46*s,j,.81*s,11,6,metal,.54);
+          leaf(46*s,j+16,-.81*s,11,6,metal,.38);
+        }
+      }
+      for(let k=-2;k<=2;k++){
+        const y=54*k;
+        path([[0,y-27],[-35,y],[0,y+27],[35,y],[0,y-27]],1.2,.36);
+        for(let j=0;j<4;j++)leaf(0,y,j*PI/2,17,10,metal,.23);
+      }
+      for(let j=-56;j<58;j+=3){
+        const y=170-Math.max(0,15-Math.abs(j+26))*1.6;
+        path([[j,y],[j+rnd()*5,y+5+11*rnd()]],.7,.3);
+      }
+      for(const [x,y,a] of [[-22,-126,-.33],[-47,-103,.17],[49,109,.51]]){
+        p.save();p.translate(x,y);p.rotate(a);p.fillStyle="#100c16a3";p.fillRect(-12,-15,27,36);
+        p.fillStyle="#c9ad777c";p.fillRect(-13,-18,26,36);p.fillStyle="#291f2b8d";
+        for(let i=0;i<6;i++)p.fillRect(-9,-12+i*4,10+8*rnd(),1.6);
+        p.restore();
+      }
+      p.restore();break;
+    }
+    case "gallery":{
+      // A pair of swept feather reliefs set into the long axis of the hall.
+      for(const side of [-1,1]){
+        p.save();p.scale(side,1);
+        for(let j=0;j<10;j++){
+          const x=81+7*j,y=68-8*j,d=206-j*7;
+          const endX=x+d,endY=y-22-j*9;
+          p.beginPath();p.moveTo(x,y);p.bezierCurveTo(x+d*.35,y-29,endX-66,endY+54,endX,endY);
+          p.bezierCurveTo(endX-36,endY+47,x+49,y+16,x,y);p.closePath();
+          p.fillStyle=j%2?tone:metal;p.globalAlpha=.14+rnd()*.09;p.fill();incise(1.47,.51);
+        }
+        p.beginPath();p.moveTo(67,46);p.bezierCurveTo(123,-63,212,14,279,-131);incise(3,.54);
+        for(let i=0;i<9;i++){
+          const x=81+i*18;
+          leaf(x,25-i*6,-.98,37+rnd()*21,15,metal,.42);
+        }
+        p.restore();
+      }
+      break;
+    }
+  }
+  p.restore();
+}
 function paintReliefs(p,atlas,level,map){
   if(reliefLevel!==level){
     scenicPlates.delete("seal");reliefLevel=level;
@@ -2367,7 +2579,14 @@ function* paintMaze(map,level,img,density,stone,relief){
   else paintLandscape(pen,map,level,img);
   yield;
   const sculpted=relief&&paintReliefs(pen,relief,level,map);
-  if(sculpted)yield;
+  if(sculpted){
+    yield;
+    for(const n of map.nodes){
+      if(hasSeal(n))continue;
+      dressSideRoom(pen,n,level);
+      if(touchUI)yield;
+    }
+  }
   const banks=landscapeBanks(map);
   if(material&&stone)polishStone(pen,area,level);
   yield;
