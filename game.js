@@ -1967,6 +1967,63 @@ function* paveWorld(p,img,level,area,map){
     if(touchUI)yield;
   }
 }
+// A flake breaks away from a real joint, leaving a shallow shelf of
+// exposed stone. The coordinate axes follow the joint and the window.
+function wornJoint(p,a,vx,vy,len,ox,oy,split,wear,step,strength,seed){
+  // Keep weathering independent of both the layout and the combat RNG.
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const side=rnd()<.5+step*.34?1:-1;
+  const span=Math.min(len*Math.min(split,1-split)*.97,9+rnd()*17);
+  const depth=3+wear*4+rnd()*9;
+  p.save();
+  p.transform(vx/len,vy/len,ox*side,oy*side,a.x+vx*split,a.y+vy*split);
+  p.globalAlpha=Math.min(.96,(.51+.49*strength)*(.8+.2*wear));
+  // Powder collects in the low part of the seam, feathering into the
+  // face. A broken rim on the lit side casts a shorter shadow.
+  const stain=p.createRadialGradient(0,0,0,0,0,span*1.96);
+  stain.addColorStop(0,"#100e12a8");stain.addColorStop(.46,"#231c174c");stain.addColorStop(1,"#1b130900");
+  p.save();p.scale(1.25,.69);p.fillStyle=stain;p.fillRect(-span*2,-span*2,span*4,span*4);p.restore();
+  const ridge=[];
+  for(let k=0;k<=10;k++){
+    const t=k===0||k===10?k/10:(k+rnd()*.72-.36)*.1;
+    ridge.push([span*(2*t-1),depth*Math.min(1,t*3,(1-t)*2.4)*(.52+.59*rnd())]);
+  }
+  function shelf(scale,lo,hi){
+    p.beginPath();
+    for(let k=lo;k<=hi;k++)p.lineTo(ridge[k][0],ridge[k][1]*scale);
+  }
+  shelf(1,0,10);p.closePath();p.fillStyle="#0d0b14ba";p.fill();
+  shelf(.81,1,9);p.fillStyle=side>0?"#b4a58d62":"#80756548";p.fill();
+  shelf(1,2,5);p.strokeStyle=side>0?"#ffe5b791":"#d2be9e5a";p.lineWidth=1.13;p.stroke();
+  shelf(1,6,9);p.strokeStyle="#f3dfbb51";p.lineWidth=.78;p.stroke();
+  // A few large spalls leave a tapered split. Its lip catches light
+  // only part of the way down. Small fragments stay close to the break.
+  if(rnd()<.4){
+    const [x,y]=ridge[5],drift=rnd()*1.6-.8,reach=24+rnd()*31;
+    let dx=x,dy=y;
+    for(let k=0;k<3;k++){
+      p.beginPath();p.moveTo(dx,dy);
+      for(let i=0;i<3;i++){
+        dx+=drift*reach/9+(rnd()-.5)*8;dy+=reach/9*(.55+.9*rnd());
+        p.lineTo(dx,dy);
+      }
+      p.save();p.translate(.68,side*.53);p.lineWidth=2.45-k*.76;p.strokeStyle="#f9e4c04e";p.stroke();p.restore();
+      p.lineWidth=2.15-k*.74;p.strokeStyle="#080811d9";p.stroke();
+      if(k===0&&wear>.86){
+        const dir=drift<0?1:-1;
+        p.beginPath();p.moveTo(dx,dy);p.lineTo(dx+dir*7,dy+3);
+        p.lineTo(dx+dir*10,dy+2);p.lineTo(dx+dir*(14+rnd()*6),dy+4+rnd()*9);
+        p.strokeStyle="#100c17a8";p.lineWidth=.88;p.stroke();
+      }
+    }
+  }
+  for(let k=0;k<9;k++){
+    const x=(rnd()-.5)*span*2.8,y=rnd()**2*(depth+7)+1,r=.42+rnd()**2*1.7;
+    p.beginPath();p.moveTo(x-r,y);p.lineTo(x+r*.54,y-r*.74);p.lineTo(x+r,y+r*.31);p.lineTo(x,y+r*.6);p.closePath();
+    p.fillStyle=k%3?"#100d15a1":"#dac39765";p.fill();
+  }
+  p.restore();
+}
 // Lay the entire floor in one pass. A stone can span several courses, and
 // adjacent stones share the very same corner and fracture coordinates.
 function* layFlagstones(p,map,level,craft,density){
@@ -2104,6 +2161,9 @@ function* layFlagstones(p,map,level,craft,density){
         p.strokeStyle="#0b081696";p.lineWidth=1.14;p.stroke();
       }
     }
+    if(level>0&&wear>.69){
+      wornJoint(p,a,vx,vy,len,ox,oy,split,wear,step,(near.strength+far.strength)*.5,seed^0x461c38a7);
+    }
   };
   for(let j=0;j<rows;j++){
     for(let i=0;i<cols;i++){
@@ -2117,7 +2177,7 @@ function* layFlagstones(p,map,level,craft,density){
 }
 // Directional roughness reconstructed once for the whole floor. This is
 // a continuous surface in world coordinates rather than a per-room decal.
-function honedStone(q,w,h){
+function honedStone(q,w,h,aged=false){
   let seed=973;
   const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const pix=q.createImageData(w,h),a=pix.data;
@@ -2136,7 +2196,15 @@ function honedStone(q,w,h){
     const grain=height(x,y,4),tooth=height(x,y,2);
     const bedding=height(x,y,32)+height(x,y,16)*.53+height(x,y,8)*.23+grain*.105;
     const seam=clamp((bedding+.075)*13,0,1);
-    stone[y*w+x]=bedding*19+seam*8+grain*4+tooth*3+read(x,y)*1.45;
+    let z=bedding*19+seam*8+grain*4+tooth*3+read(x,y)*1.45;
+    if(aged){
+      // Expose porous stone along the softer strata. Deep pits cluster
+      // together instead of spreading high-frequency noise over the art.
+      const weak=clamp((.18-Math.abs(bedding+.14))*5.8+tooth*.5,0,1);
+      const pits=clamp((grain*.7+read(x,y)*.46+tooth*.58-.2)*4.8,0,1);
+      z-=weak*(5.4+15*pits);
+    }
+    stone[y*w+x]=z;
   }
   const sample=(x,y)=>stone[(y&(h-1))*w+(x&(w-1))];
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -2145,17 +2213,21 @@ function honedStone(q,w,h){
     const ridge=sample(x-3,y+3)-sample(x+3,y-3);
     const pit=Math.max(0,(sample(x-2,y)+sample(x+2,y)+sample(x,y-2)+sample(x,y+2))*.25-z);
     const tone=128+grain*32+(z-4)*.68+clamp(slope*3.72+ridge*1.36,-54,54)-pit*2.8;
-    a[k*4]=a[k*4+1]=a[k*4+2]=tone;a[k*4+3]=255;
+    // Dust sits in the deeper pockets. Keep the high ridges clean.
+    const dust=aged ? clamp((-z-4)*.093,0,1)*clamp(.44+pit*.16,0,1) : 0;
+    a[k*4]=tone-24*dust;a[k*4+1]=tone-36*dust;a[k*4+2]=tone-48*dust;a[k*4+3]=255;
   }
   q.putImageData(pix,0,0);
 }
 function polishStone(p,area,level){
   p.save();
   const {left,top,right,bottom}=area;
-  const grain=scenicPlate("honed-stone",512,256,honedStone);
+  const grain=level>0
+    ? scenicPlate("worn-stone",512,256,(q,w,h)=>honedStone(q,w,h,true))
+    : scenicPlate("honed-stone",512,256,honedStone);
   const pattern=grain&&p.createPattern(grain,"repeat");
   if(pattern){
-    p.globalCompositeOperation="overlay";p.globalAlpha=.56;
+    p.globalCompositeOperation="overlay";p.globalAlpha=level>0 ? .68 : .56;
     p.fillStyle=pattern;p.fillRect(left,top,right-left,bottom-top);
   }
   p.globalAlpha=1;p.globalCompositeOperation="soft-light";
