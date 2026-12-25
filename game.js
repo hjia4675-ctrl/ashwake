@@ -3785,7 +3785,7 @@ let heroRig;
 function motionFor(p){
   if(!heroRig||heroRig.owner!==p||heroRig.level!==stage||heroRig.last>elapsed){
     const a=p.a||0;
-    heroRig={owner:p,level:stage,last:elapsed,phase:.17,vx:0,vy:0,run:0,dir:Math.cos(a)>.08?1:-1,
+    heroRig={owner:p,level:stage,last:elapsed,phase:.08,vx:0,vy:0,run:0,start:-10,stop:-10,moving:false,dir:Math.cos(a)>.08?1:-1,
       look:Math.cos(a),up:0,slot:p.weapons[p.weaponSlot],swap:-10,throwAt:-10,bell:-10,
       weapon:-10,dodge:-10,hurt:-10,block:-10,strike:a,spell:a};
   }
@@ -3804,12 +3804,22 @@ function stepHeroMotion(p,dt){
   r.last=elapsed;
   if(p.pending)r.strike=p.pending.a;
   const speed=Math.hypot(p.moveVX,p.moveVY),amount=Math.min(1,speed/220);
-  // Count the distance actually walked. Walking into a wall cannot cycle the feet.
-  if(speed>1)r.phase=(r.phase+dt*Math.min(4.1,(speed+14)/(66+29*amount)))%1;
+  // Advance by actual ground travel. Preserve the last gait direction through
+  // deceleration so both feet can settle instead of crossing at the origin.
+  const moving=speed>4;
+  if(moving!==r.moving){
+    if(moving){if(elapsed-r.stop>.18)r.phase=.09;r.start=elapsed;r.stop=-10}
+    else if(p.dash<=0&&r.run>.38){r.stop=elapsed;r.start=-10}
+    r.moving=moving;
+  }
+  if(moving)r.phase=(r.phase+dt*speed/(52+42*amount))%1;
   const follow=1-Math.exp(-dt*26);
-  r.run+=(amount-r.run)*follow;
-  r.vx+=(p.moveVX/Math.max(1,speed)-r.vx)*follow;
-  r.vy+=(p.moveVY/Math.max(1,speed)-r.vy)*follow;
+  r.run+=(amount-r.run)*(1-Math.exp(-dt*(moving?23:18)));
+  if(moving){
+    const turn=r.run<.28?1:follow;
+    r.vx+=(p.moveVX/speed-r.vx)*turn;
+    r.vy+=(p.moveVY/speed-r.vy)*turn;
+  }
   const a=p.dash>0?p.dashA:p.parry>0?p.parryAngle:elapsed-r.throwAt<.17?r.spell:p.attack>0?r.strike:p.a;
   const look=Math.cos(a);
   r.look+=(look-r.look)*follow;
@@ -3822,14 +3832,19 @@ function posePulse(t,peak,end){
   return t<peak?poseEase(t/peak):1-poseEase((t-peak)/(end-peak));
 }
 
-// The actor faces local +X. Body and grip targets use the same wind-up as the hit.
+// Rest lengths measured on the 22-joint Ashwake rig, projected to the
+// original sprite. Limbs get extra reach for foreshortening at gameplay scale.
+const heroBones={shoulder:.219*55,hip:.124*55,neck:.54*55,
+  upper:.233*61,fore:.200*61,thigh:Math.hypot(.183,.021)*65,shin:Math.hypot(.174,.021)*65};
+
 function heroPose(p){
   const r=motionFor(p),now=elapsed,id=p.weapons[p.weaponSlot],combo=p.combo;
-  const dash=p.dash>0?1-p.dash/.218:1;
-  const slide=p.dash>0?.54+.46*Math.sin(PI*dash):.54*(1-poseEase((now-r.dodge-.218)/.095));
-  const settle=posePulse(now-r.dodge-.18,.075,.19);
+  const dodge=now-r.dodge;
+  const launch=posePulse(dodge,.028,.087);
+  const slide=poseEase((dodge+.015)/.082)*(1-poseEase((dodge-.145)/.13));
+  const settle=posePulse(dodge-.162,.078,.205);
   const hurt=posePulse(now-r.hurt+.034,.054,.245),bell=posePulse(now-r.bell+.045,.145,.54);
-  const orb=posePulse(now-r.throwAt+.052,.105,.34),guard=p.parry>0?poseEase(p.parry/.135):0;
+  const orb=posePulse(now-r.throwAt+.047,.098,.36),castKick=posePulse(now-r.throwAt-.04,.064,.24),guard=p.parry>0?poseEase(p.parry/.135):0;
   const swap=posePulse(now-r.swap+.066,.09,.29),block=posePulse(now-r.block+.07,.09,.31);
   const skillT=now-r.weapon,weaponSkill=id&&id===r.slot&&skillT<.56&&p.comboT===0;
   const basic=p.attack>0&&p.attackTotal>0&&p.comboT>0;
@@ -3842,49 +3857,71 @@ function heroPose(p){
   const vertical=ay*ay;
   const hammer=id==="hammer",bow=id==="bow",pair=id==="gauntlets"||id==="daggers";
   const heavy=weaponSkill||basic&&combo===2;
-  let wind=0,hit=block,follow=0,release=0;
+  const power=hammer||id==="glaive",jab=id==="spear"||!id&&combo===1||id==="gauntlets";
+  const shield=id==="shield";
+  let wind=0,hit=block,follow=0,release=0,drive=block,weight=0,recoil=0,loadTime=0;
   if(move){
-    const contact=move.wind/(move.total||move.cycle),t=1-p.attack/p.attackTotal;
-    const before=t/contact;
-    release=(t-contact)/(1-contact);
-    wind=posePulse(before,.56,1);
-    hit=before<1?poseEase((before-.56)/.44):1-poseEase(release/.83);
-    follow=posePulse(release,.26,.98);
+    // The hip opens first, then the shoulder. The weapon crosses the aim
+    // line exactly at move.wind, even with attack-speed relics.
+    const contact=move.wind/(move.total||move.cycle),t=clamp(1-p.attack/p.attackTotal,0,1);
+    const before=t/contact,apex=power?.59:.49;
+    release=(t-contact)/(1-contact);loadTime=before;
+    wind=posePulse(before,apex,1);
+    drive=poseEase((before-.27)/.63)*(1-poseEase((release-.05)/.78));
+    hit=poseEase((before-apex)/(1-apex))*(1-poseEase((release-.09)/.61));
+    follow=posePulse(release,power?.31:.23,.84);
+    recoil=posePulse(release,.14,.58);
+    weight=poseEase(before/apex)*(1-poseEase((release-.32)/.68));
   }else if(weaponSkill){
-    // Instant skills start in the impact pose. The slam has a real .12s delay.
-    release=hammer?(skillT-.12)/.38:skillT/.39;
-    wind=hammer?posePulse(skillT+.06,.115,.18):0;
-    hit=posePulse(release+.16,.16,1);
-    follow=posePulse(release,.32,1);
+    release=hammer?(skillT-.12)/.39:skillT/.44;
+    wind=hammer?posePulse(skillT,.071,.12):0;
+    hit=posePulse(release+.126,.126,.71);
+    drive=hammer?poseEase((skillT-.032)/.064)*(1-poseEase(release/.85)):hit;
+    follow=posePulse(release,.31,.86);
+    recoil=posePulse(release,.14,.63);
+    weight=(hammer?poseEase(skillT/.059):1)*(1-poseEase((release-.29)/.71));
   }
-  const swing=heavy?1.18:1,side=combo===1&&!weaponSkill?-1:1;
-  const push=(hit-.52*wind)*swing,act=Math.min(1,wind+hit+follow*.5+guard);
+  weight=Math.max(weight,guard,block);
+  const swing=heavy?1.15:1,side=combo===1&&!weaponSkill?-1:1;
+  const push=(bow?-.25*wind-.35*recoil:drive-.58*wind)*swing,act=weight;
   const run=r.run*(1-slide),vx=r.vx*dir,vy=r.vy,cycle=r.phase*TAU;
-  const stride=Math.cos(cycle-.98)*run, bounce=Math.sin(2*cycle-.7)*run;
-  const breath=smallMotion?0:Math.sin(visualTime*3.3);
-  const crouch=(hammer?5:2.5)*hit+2*wind+3.2*guard+5*settle+4*hurt;
-  const hipY=-17+crouch+slide*4+bounce*2.2+breath*.58*(1-run)-bell*5;
-  const hipX=-.95*stride+push*ax*2+slide*ax*2;
-  const lean=.16*vx*run+.46*ax*slide+.18*ax*push+.11*guard-.18*hurt-.095*bell+.11*orb;
-  const bodyX=hipX+Math.sin(lean)*21,bodyY=hipY-21*Math.cos(lean);
-  const neckX=hipX+Math.sin(lean)*30,neckY=hipY-30*Math.cos(lean);
-  const headAngle=lean*.48+ay*(act*.14+.06)-.15*bell+.085*hurt-.045*stride;
-  // At release, match the depth order to the strike, even if the body
-  // was moving the other way a frame ago.
+  const stride=Math.cos(cycle-.75)*run;
+  const bounce=Math.cos(2*cycle-1.47)*run;
+  const starting=posePulse(now-r.start,.058,.20)*run;
+  const brake=posePulse(now-r.stop,.043,.185)*(1-slide);
+  const breath=smallMotion?0:Math.sin(visualTime*2.86);
+  const castLoad=posePulse(now-r.bell,.041,.118);
+  const load=hammer?-1.6*wind+5*hit+2.3*recoil:bow?1.1*wind:2.5*wind+(shield?4.6:2.5)*hit;
+  const crouch=load+2.2*castKick+3.6*guard+4.4*settle+3.5*hurt+2.8*brake+2*starting+2*launch+5*castLoad;
+  // Near-vertical attacks need a weight shift across the stance too. In
+  // projection a forward lean shortens the distance between head and belt.
+  const dip=vertical*(5.8*slide+2.2*drive+1.7*run);
+  const hipY=-17.6+crouch+slide*2.2+bounce*2.65-.85*run+breath*.78*(1-run)-bell*5+ay*push*1.8;
+  const hipX=-1.5*stride+push*ax*(jab?6.5:4.4)+slide*ax*2+vx*2.5*brake-1.8*hurt+vertical*side*2.1*push;
+  const tiltDrive=bow?-.09*wind-.12*recoil:(hammer?.346:jab?.275:shield?.31:.24)*push;
+  const lean=(.235*run+.105*starting-.15*brake)*vx*(1-.72*act)
+    +.81*ax*slide+.14*ax*settle+ax*tiltDrive+.145*guard-.235*hurt-.14*bell+.21*orb-.12*castKick+.019*breath*(1-run)
+    +vertical*(.13*side*push+.18*slide-.073*stride);
+  const bodyX=hipX+Math.sin(lean)*21,bodyY=hipY-21*Math.cos(lean)+dip*.55;
+  const neckX=hipX+Math.sin(lean)*heroBones.neck,neckY=hipY-heroBones.neck*Math.cos(lean)+dip;
+  const headAngle=lean*.44+ay*(act*.14+.06)-.19*bell+.095*hurt-.058*stride+.075*recoil-.06*starting;
   const facing=strike||guard||p.dash>0 ? -ay : r.up;
   const back=facing>.68,front=facing<-.72||(!strike&&run>.2&&Math.abs(r.look)<.4&&!back&&Math.abs(vx)>.28);
+  const twist=(drive-wind)*side*(bow?-1:1)*.78-.58*stride*(1-act);
   const staff=id==="prism"||id==="bellstaff";
   const rest=staff ? -.98+aim*.21 : bow ? -.13+aim*.29 :
     aim*.38-.30+(hammer||id==="glaive" ? -.24 : id==="spear" ? -.13 : id==="shield"||pair ? .23 : 0);
-  const idleSwing=.16*stride+.037*breath*(1-run);
-  let angle=rest+idleSwing,reach=22,high=0,off=0,tilt=0;
-  let gx=bodyX+(bow?27:21)+(back?3:0)-4*stride;
-  let gy=bodyY+(bow?10:16)-5*run+2*stride+1.8*breath*(1-run);
-  let lx=bodyX-17+10*stride,ly=bodyY+18-6*run-4*stride;
+  // Counter-swing the arms against the planted leg. Brace long weapons
+  // closer to the ribs and let the free hand pass the belt on every step.
+  const swingArm=(power||bow||id==="spear")?.54:1;
+  const idleSwing=.29*stride*swingArm+.056*breath*(1-run)+.21*brake;
+  let angle=rest+idleSwing-.18*run,reach=22,high=0,off=0,tilt=0;
+  let gx=bodyX+(bow?27:21)+(back?3:0)-9*stride*swingArm;
+  let gy=bodyY+(bow?10:16)-7*run+4*stride*swingArm+1.5*breath*(1-run);
+  let lx=bodyX-16+15*stride+4*run,ly=bodyY+18-7*run-7*stride;
   let otherAngle=-.9+idleSwing,draw=0;
-  const weight=clamp(wind+hit+follow*.52+guard,0,1);
   if(pair){
-    lx=bodyX-19+5*stride;ly=bodyY+(id==="daggers"?18:8)-3*run-4*stride;
+    lx=bodyX-19+10*stride;ly=bodyY+(id==="daggers"?18:8)-4*run-6*stride;
     gy-=4;
     // The far fist turns forward with the near fist. A reverse-grip
     // dagger stays outside the body when facing away.
@@ -3894,45 +3931,59 @@ function heroPose(p){
   if(strike||guard){
     switch(id){
       case "bow":
-        reach=30;high=-4;
-        draw=move?poseEase((release+.22)/.15)*(1-poseEase(release/.085)):1-poseEase(skillT/.065);
-        tilt=-.105*follow;
+        reach=32-4*recoil;high=-6-3*wind-2*recoil;
+        draw=move?poseEase(loadTime)*(1-poseEase(release/.092)):1-poseEase(skillT/.058);
+        tilt=-.14*recoil+.12*follow;
         break;
       case "spear":
-        reach=32+3*hit;high=2;off=-wind*9;tilt=-.16*wind+.09*follow;
+        reach=32+4*hit;high=(side<0?-6:2)-4*wind;off=-18*wind-6*follow;
+        tilt=-.21*wind+.105*follow;
         break;
       case "hammer":
-        reach=29;off=-18*wind;high=-20*wind+10*hit-3*follow;
-        tilt=-1.76*wind+.39*hit+.11*follow;
+        // Raise the head behind the shoulder, strike low and let it kick back.
+        reach=27;off=-14*wind-5*follow;high=-29*wind+4*hit+2*recoil-6*follow;
+        tilt=-2.22*wind+.39*hit+.19*recoil-.16*follow;
         break;
       case "gauntlets":
-        reach=33;high=-3-6*follow;off=-6*wind;tilt=side<0?.66*wind-.51*follow:-.12*wind;
+        reach=34;high=-4+side*5*wind-7*follow;off=-18*wind-7*follow;
+        tilt=side<0?.85*wind-.68*follow:-.38*wind+.21*follow;
         break;
       case "daggers":
-        reach=32;tilt=heavy?-.18*wind:side*(-1.35*wind+.92*follow);
-        high=heavy?1:side*(-10*wind+10*follow);
+        reach=30;tilt=heavy?-.29*wind:side*(-1.85*wind+1.27*follow);
+        off=-14*wind-7*follow;high=heavy?1:side*(-14*wind+10*follow);
         break;
       case "shield":
-        reach=guard?24:30;high=-3;tilt=heavy&&!guard?.65*(follow-wind):-.17*wind;
+        reach=guard?24+6*hit:31;high=-3-4*hit+4*wind;off=-14*wind-5*recoil;
+        tilt=heavy&&!guard?.65*(follow-wind):-.23*wind;
         break;
       case "prism":
-        reach=26;high=-6-11*wind;tilt=-.91*wind-.24*follow;
+        reach=27;off=-11*wind-4*recoil;high=-6-12*wind-3*recoil;
+        tilt=-1.16*wind-.37*recoil+.16*follow;
         break;
       case "bellstaff":
-        reach=24;high=-9-8*wind;tilt=side*(-1.2*wind+.82*follow)-.35*hit;
+        reach=23;high=-11-9*wind+6*follow;off=-8*wind;
+        tilt=side*(-1.42*wind+1.09*follow)-.43*hit;
+        break;
+      case "sickle":
+        reach=31;off=-16*wind-9*follow;high=-4-12*wind+8*follow;
+        tilt=side*(-1.58*wind+.88*follow);
         break;
       default:{
         const stab=!id&&combo===1;
-        reach=stab?34:27;
-        const cut=stab?-.19*wind:side*(-1.46*wind+1.19*follow);
-        tilt=cut*(heavy?1.29:1);high=stab?1:cut*9;off=stab?-12*wind:-Math.abs(cut)*6;
+        reach=stab?34:28;
+        // Slash through a slanted plane. The finisher draws a wider sweep
+        // into the foreground, with the sword coming back over the shoulder.
+        const sweep=heavy?-1:side;
+        const cut=stab?-.22*wind:sweep*(-(heavy?.95:1.75)*wind+(heavy?1.34:power?.43:.67)*follow);
+        tilt=cut;high=stab?1:cut*(cut>0?4:8);
+        off=stab?-17*wind:-Math.abs(cut)*6-6*follow;
       }
     }
     // For fast moves even a single frame just before impact reads as a wind-up.
-    const frontReach=reach+(heavy?2:0);
-    const clearance=back?7:bow?4:1;
-    const targetX=bodyX+frontReach*(.43+.57*Math.abs(ax))+off+vertical*clearance;
-    const targetY=bodyY+8+ay*(ay>0?16:14)+high;
+    const frontReach=reach+(heavy?1:0);
+    const clearance=back?(bow?14:10):bow?4:1;
+    const targetX=bodyX+(frontReach+off)*(.43+.57*Math.abs(ax))+vertical*clearance;
+    const targetY=bodyY+8+ay*(ay>0?16:14)+high*(1-.52*vertical)+.42*off*ay-(back&&bow?6*vertical:0);
     const left=pair&&side<0;
     const farX=pair?poseMix(targetX,bodyX-(back?21:15),vertical):targetX;
     // Keep the offhand cut on the shorter arc around the wrist.
@@ -3948,7 +3999,7 @@ function heroPose(p){
         lx=poseMix(lx,farX-8*(1-vertical),weight);ly=poseMix(ly,targetY+9*(1-vertical),weight);
         otherAngle=poseMix(otherAngle,farAim+.28*(1-vertical),weight);
       }else{
-        lx-=6*hit;ly-=7*act;
+        lx+=6*wind-5*hit;ly-=9*act+5*follow;
       }
     }
   }
@@ -3956,13 +4007,14 @@ function heroPose(p){
   const free=(1-act)*(1-slide);
   if(!strike&&orb>0){gx-=10*orb;gy+=4*orb;angle+=.63*orb}
   const casting=orb*(1-bell)*(1-slide);
-  lx=poseMix(lx,bodyX+Math.cos(r.spell)*dir*29,casting);
-  ly=poseMix(ly,bodyY+Math.sin(r.spell)*22+3,casting);
+  const palm=32-8*castKick;
+  lx=poseMix(lx,bodyX+Math.cos(r.spell)*dir*palm,casting);
+  ly=poseMix(ly,bodyY+Math.sin(r.spell)*22+3-7*castKick,casting);
   gx+=free*(3*swap-5*hurt);gy-=free*(12*swap+6*hurt);angle-=free*(1.19*swap+.7*hurt);
-  const open=bell*(1-slide);
-  gx=poseMix(gx,bodyX+24,open);gy=poseMix(gy,bodyY-13,open);angle=poseMix(angle,-.97,open);
-  lx=poseMix(lx,bodyX-24,open);ly=poseMix(ly,bodyY-13,open);otherAngle=poseMix(otherAngle,-2.17,open);
-  gx=poseMix(gx,bodyX-17-4*vertical,slide);gy=poseMix(gy,bodyY+12-3*ay,slide);
+  const open=bell*(1-slide),spread=24-10*castLoad,raise=bodyY-15+22*castLoad;
+  gx=poseMix(gx,bodyX+spread,open);gy=poseMix(gy,raise,open);angle=poseMix(angle,-.97,open);
+  lx=poseMix(lx,bodyX-spread,open);ly=poseMix(ly,raise,open);otherAngle=poseMix(otherAngle,-2.17,open);
+  gx=poseMix(gx,bodyX-18-4*vertical,slide);gy=poseMix(gy,bodyY+7-10*ay,slide);
   // Trail the hilt on the outside of the turn, not across the chest.
   if(slide>0){
     const trailing=Math.atan2(-ay-.23,-Math.max(.36,Math.abs(ax)));
@@ -3975,19 +4027,24 @@ function heroPose(p){
   const size=(pair ? .61 : .71)*(1-.13*slide);
   // Project the shaft and all its contact points together. Only the
   // longitudinal axis shortens when pointing into or out of the floor.
-  const along=1-(.10+.19*vertical)*uy*uy*(1-slide);
+  const sweepDepth=(!id&&combo!==1||id==="glaive")?follow*(heavy?.32:.18):0;
+  const along=1-((.10+.19*vertical)*uy*uy+sweepDepth)*(1-slide);
   const hold=(1-open)*(1-casting)*(1-slide);
-  const nock=(34*size+18*draw)*along;
+  const nock=(34*size+21*draw)*along;
   if(bow){
-    const pull=poseEase(weight*2.4)*hold;
-    lx=poseMix(lx,gx-nock*ux,pull);ly=poseMix(ly,gy-nock*uy,pull);
+    const pull=poseEase(weight*1.8)*hold;
+    // The string snaps ahead. The archer's fingers carry past the cheek.
+    const fingers=nock+21*recoil*along;
+    lx=poseMix(lx,gx-fingers*ux,pull);ly=poseMix(ly,gy-fingers*uy+3*follow,pull);
   }else if(hammer||id==="spear"||id==="glaive"){
-    lx=poseMix(lx,gx-13*along*ux,hold);ly=poseMix(ly,gy-13*along*uy,hold);
+    const spacing=(id==="spear"?16+3*hit:14+2*wind)*along;
+    lx=poseMix(lx,gx-spacing*ux,hold);ly=poseMix(ly,gy-spacing*uy,hold);
   }
   const nocked=bow&&strike&&release<0&&weight>.42&&hold>.99;
   const tether=id==="sickle"&&!weaponSkill&&weaponBolts.find(b=>b.id==="sickle");
   return {id,dir,run,vx,vy,phase:r.phase,stride,back,front,lean,hipX,hipY,bodyX,bodyY,neckX,neckY,headAngle,size,along,nock,nocked,tether,
-    gx,gy,lx,ly,angle,otherAngle,draw,pair,ax,ay,slide,push,hit,hurt,bell,casting,act,guard,heavy,weaponSkill};
+    gx,gy,lx,ly,angle,otherAngle,draw,pair,ax,ay,slide,push,hit,hurt,bell,casting,act,guard,heavy,weaponSkill,
+    launch,settle,twist,brake,wind,recoil};
 }
 
 // One tiny atlas from the existing model. The original eyes, smile and belly stay
@@ -4072,33 +4129,60 @@ function poseLimb(g,s,i,x,y,tx,ty){
   g.scale(1,Math.max(.42,Math.hypot(dx,dy)/16));
   g.drawImage(s,(113+i*18)*3,6,42,90,-7,-7,14,30);g.restore();
 }
+// Solve the bend along a two-link chain with a fixed endpoint. The elbow
+// and knee move into the picture plane when the limb is foreshortened.
+function poseJoint(g,s,i,x,y,tx,ty,l1,l2,pole,depth){
+  const dx=tx-x,dy=ty-y,d=Math.max(.01,Math.hypot(dx,dy));
+  const t=clamp(.5+(l1*l1-l2*l2)/(2*d*d),.46,.65);
+  const bend=Math.sqrt(Math.max(0,l1*l1-(t*d)**2))*pole/Math.max(4,d);
+  const kx=x+dx*t+dy*bend,ky=y+dy*t-dx*bend;
+  if(depth){g.save();g.globalAlpha*=.91}
+  poseLimb(g,s,i,x,y,kx,ky);
+  poseLimb(g,s,i+1,kx,ky,tx,ty);
+  if(depth)g.restore();
+}
 function poseFoot(g,s,b,side){
-  const f=(b.phase+(side>0?.5:0))%1;
-  const tread=f<.34?1-2*f/.34:2*poseEase((f-.34)/.66)-1;
-  const lift=Math.sin(PI*clamp((f-.34)/.66,0,1));
-  const drive=tread*15*b.run;
-  const hx=b.hipX+side*7,hy=b.hipY-3;
-  const step=(b.push*4+b.slide*8)*side;
-  const x=side*(9-4*b.run*Math.abs(b.vx))+drive*b.vx+step*b.ax-b.slide*b.ax*10;
-  const floor=2+side*1.1+drive*b.vy*.48+step*b.ay*.42;
-  const rise=lift*(7-2*tread)*b.run+(side<0?9:3)*b.slide+b.bell*5;
+  const f=(b.phase+(side>0?0:.5))%1;
+  const stance=.49-.17*b.run,reach=(52+42*b.run)*stance*.5;
+  const swing=clamp((f-stance)/(1-stance),0,1);
+  // A planted sole travels at ground speed. After toe-off the heel trails
+  // the pelvis, folds towards it, then extends ahead for the next contact.
+  const tread=f<stance?1-2*f/stance:
+    -1-.19*posePulse(swing,.19,.43)+2.105*poseEase((swing-.17)/.74)-.105*poseEase((swing-.91)/.09);
+  const lift=posePulse(swing,.39,1),toe=.94*posePulse(swing,.27,.68)-.39*posePulse(swing-.61,.22,.39);
+  const weight=(1-.53*b.act)*(1-b.settle),run=b.run*weight;
+  const travel=tread*reach*poseEase(Math.min(1,b.run*2.6))*weight,sideView=Math.abs(b.vx)*run;
+  const hx=b.hipX+side*(heroBones.hip-3.65*sideView),hy=b.hipY-3;
+  const plant=b.hit*6.6+b.guard*3.8+b.wind*2.4+b.settle*7+b.brake*3;
+  const step=side*plant+(side>0?-6:-21)*b.slide;
+  const x=side*(9-5*sideView)+travel*b.vx+step*b.ax-3*b.launch*b.ax+side*plant*b.ay*b.ay*.46;
+  const floor=2+side*1.12+travel*b.vy*.46+step*b.ay*.41;
+  const rise=lift*(6.2+6.1*run)*run+(side<0?10.6:4.6)*b.slide+b.bell*5;
   const y=floor-rise;
-  const knee=3.1+lift*b.run*5+4*b.hit+3*b.slide;
-  const kx=(hx+x)*.5+knee*(b.front||b.back?side*.49:1),ky=(hy+y)*.5-1.4;
-  g.save();g.globalAlpha=.5*clamp(1-rise/10,0,1);
+  const bend=(b.front||b.back?side*.48:1)*(.64+.31*run+.23*b.hit);
+  g.save();g.globalAlpha=.53*clamp(1-rise/10,0,1);
   g.fillStyle="#170c19";g.beginPath();g.ellipse(x+2,floor+3,8.2,2.1,0,0,TAU);g.fill();g.restore();
-  poseLimb(g,s,2,hx,hy,kx,ky);poseLimb(g,s,3,kx,ky,x,y);
-  g.save();g.translate(x,y);g.rotate(-.55*lift*tread*b.run+.42*b.slide);
+  poseJoint(g,s,2,hx,hy,x,y,heroBones.thigh,heroBones.shin,bend,side<0);
+  g.save();g.translate(x,y);g.rotate(toe*run+(.69-side*.27)*b.slide);
   if(b.front||b.back)g.scale(side*.73,1);
   g.drawImage(s,360,126,57,30,-6,-5,19,10);g.restore();
 }
 function poseArm(g,s,b,near){
-  const sign=near?1:-1,x=b.bodyX+sign*(12-b.act*3),y=b.bodyY-2+sign*b.stride*2;
+  const sign=near?1:-1;
   const tx=near?b.gx:b.lx,ty=near?b.gy:b.ly;
-  const dx=tx-x,dy=ty-y,len=Math.max(.01,Math.hypot(dx,dy));
-  const elbow=Math.sqrt(Math.max(4,14*14-len*len*.25));
-  const ex=(x+tx)*.5+sign*elbow*.7,ey=(y+ty)*.5+elbow*.82;
-  poseLimb(g,s,0,x,y,ex,ey);poseLimb(g,s,1,ex,ey,tx,ty);
+  const shared=!near&&(b.id==="spear"||b.id==="hammer"||b.id==="glaive");
+  const cross=!near&&b.pair&&b.act>0;
+  // Bring the shoulder round a little when reaching across the chest.
+  const reach=poseEase((tx-b.bodyX+10)/30);
+  let x=b.bodyX+sign*(heroBones.shoulder-b.act*2.6)+b.twist*sign*3;
+  let y=b.bodyY-2+sign*(1.8*b.stride+2*b.twist)-2*b.wind;
+  if(!near)x+=(shared||cross?13:8)*reach;
+  if(near)x-=18*b.slide;
+  const d=Math.hypot(tx-x,ty-y);
+  const shrug=clamp((d-heroBones.upper-heroBones.fore)/Math.max(1,d),0,.32);
+  x+=shrug*(tx-x);y+=shrug*(ty-y);
+  const bend=near?-.84:.88-1.84*poseEase((tx-x+3)/15);
+  poseJoint(g,s,0,x,y,tx,ty,heroBones.upper,heroBones.fore,bend,!near);
 }
 function poseGrip(g,s,x,y,glove){
   if(!glove)g.drawImage(s,438,123,36,36,x-6,y-6,12,12);
@@ -4158,6 +4242,7 @@ function poseWeapon(g,b,other){
 }
 function paintHeroBody(g,s,b,p){
   g.save();g.translate(b.bodyX,b.bodyY);g.rotate(b.lean);
+  g.scale(1-.074*Math.abs(b.twist)+.045*b.recoil,1-.052*b.recoil+.035*b.slide);
   g.drawImage(s,b.back?141:3,6,126,126,-21,-16,42,42);
   g.restore();
   const blink=!smallMotion&&(visualTime+1.13)%3.71<.102||b.hurt>.69;
