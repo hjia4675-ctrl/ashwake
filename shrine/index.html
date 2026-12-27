@@ -867,10 +867,12 @@ const rings=group();
 for(let i=0;i<3;i++){let r=rim(rings,0,0,0,1,.023,hot(0xffc85e));r.material.transparent=true}
 function ripple(x,y,z){rings.position.set(x,y,z);glowTime=1.5}
 function height(x,z){
+ if(phase===3)return orrery.floor(x,z);
  if(z>=dock||z<=exit&&(z>=-13||z<=-22.55||Math.abs(x)>=well)||z<dock&&z>exit&&x<=-.12)return bed(z);
  return -12
 }
 function boundary(x,z){
+ if(phase===3)return orrery.safe(x,z);
  if(Math.abs(x)>half||z>14.89||z< -24.12)return false;
  if(phase===0){
   if(z<entry-.1&&!raised)return false;
@@ -894,26 +896,28 @@ function clearTape(){
  pathDots.count=0;progress();riding=false;beam.visible=false
 }
 function returnToMark(keep=true){
+ if(phase===3){orrery.shore(keep);return}
  resetKeys();resetCamera();grounded=true;vy=0;coyote=0;hero.root.rotation.y=PI;riding=false;
  if(phase===0)P.set(-1.7,bottom,13.49);
  if(phase===1)P.set(-1.56,bottom,4.34);
- if(phase===2)P.set(5.47,top,-12.04); if(phase===3)P.set(2.4,top,-23.62);
- if(phase===3)pitch=.28;
+ if(phase===2)P.set(5.47,top,-12.04);
  if(keep&&tape.length>=2&&mode!=='rec')prepare();
  else clearTape();
  camLift=P.y;steady=.4
 }
-function restart(){
+let direct=false;
+function restart(fromFinal=location.hash==="#eclipse"){
+ direct=fromFinal===true;if(phase===3)orrery.leave();
  phase=0;elapsed=finish=tellUntil=win=glowTime=shifting=0;ended=raised=false;
  entryH=gateH=1;bell.rotation.z=0;returnToMark(false);
- hints.fill(0);resume()
+ hints.fill(0);if(fromFinal===true){phase=3;openOrrery()}resume()
 }
 function advance(){
  phase++;
  resetKeys();clearTape();resetCamera();jumpBuffer=0;grounded=true;vy=0;shifting=.27;
  if(phase===1){P.z=5.44;P.y=bottom;tell('Ⅱ　断　弦',1.55)}
  if(phase===2){P.z=-11.53;P.y=top;tell('Ⅲ　合　鸣',1.55)}
- if(phase===3){free=false;pitch=.28;tell('终　声',1.45)}
+ if(phase===3)openOrrery();
  sound(261.63,.78);sound(392,1,.086,.14);sound(523.25,1.2,.08,.28)
 }
 function addSample(force=false){
@@ -938,6 +942,7 @@ function prepare(){
 }
 function carve(){
  if(paused||ended||win||shifting>0)return;
+ if(phase===3){orrery.record();return}
  if(height(P.x,P.z)<-5||mode!=='rec'&&(!grounded||riding&&P.y>bed(P.z)+.25)){tell('站在石地上开始刻影',1.4);return}
  if(mode==='rec'){
   if(length<.34){clearTape();tell('没有留下足迹',1);return}
@@ -948,6 +953,7 @@ function carve(){
 }
 function playback(){
  if(paused||ended||win)return;
+ if(phase===3){orrery.play();return}
  if(mode==='rec'){clearTape();sound(155,.3);tell('本次刻影已撤去',.91);return}
  if(mode==='idle'){tell('还没有刻下足迹',1.2);return}
  if(mode==='done'||mode==='blocked'){
@@ -957,7 +963,7 @@ function playback(){
  if(mode==='play'){mode='hold';sound(246,.35);return}
  if(mode==='ready'||mode==='hold'){
   mode='play';
-  if((phase===1||phase===3)&&grounded&&gap(P,B)<1.45&&Math.abs(P.y-B.y)<.64){
+  if(phase===1&&grounded&&gap(P,B)<1.45&&Math.abs(P.y-B.y)<.64){
    riding=true;mx=mz=0;P.copy(B)
   }
   sound(349,.48);sound(523,.42,.052,.09)
@@ -990,14 +996,15 @@ function hop(){
  jumpBuffer=.18
 }
 function move(dt){
- echoStep(dt);
+ if(phase===3)orrery.drive(dt);else echoStep(dt);
  const down=(a,b)=>(keys.has(a)||keys.has(b))?1:0;
  let x=sx+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=sy+down('KeyS','ArrowDown')-down('KeyW','ArrowUp');
  let len=Math.hypot(x,z);
  const theta=overview?0:yaw,speed=(mode==='rec'?3.67:5.22)/Math.max(len,1);
  let f=1-Math.exp(-dt*(grounded?22:10));
- mx=lerp(mx,(cos(theta)*x+sin(theta)*z)*speed,f);
- mz=lerp(mz,(-sin(theta)*x+cos(theta)*z)*speed,f);
+ const wantX=(cos(theta)*x+sin(theta)*z)*speed,wantZ=(-sin(theta)*x+cos(theta)*z)*speed;
+ mx=lerp(mx,wantX,f);
+ mz=lerp(mz,phase===3?orrery.steering(wantX,wantZ):wantZ,f);
  if(grounded)coyote=.096;else coyote-=dt;
  if(jumpBuffer>0&&coyote>0){vy=6.56;grounded=riding=false;jumpBuffer=coyote=0;sound(243,.16,.034)}
  jumpBuffer-=dt;
@@ -1013,7 +1020,7 @@ function move(dt){
   if(boundary(P.x,Z))P.z=Z
  }
  const h=height(P.x,P.z),last=P.y;
- const onRaft=(phase===1||phase===3)&&raft.root.visible&&mode!=='rec'&&gap(P,B)<1.41&&P.y>B.y-.24;
+ const onRaft=phase===1&&raft.root.visible&&mode!=='rec'&&gap(P,B)<1.41&&P.y>B.y-.24;
  const support=onRaft?Math.max(h,B.y):h;
  vy-=19.8*dt;P.y+=vy*dt;
  if(P.y<=support+.001&&last>support-.31&&vy<=0){
@@ -1022,6 +1029,7 @@ function move(dt){
   riding=onRaft&&B.y>=h-.05;
   if(grounded&&walking>1){stepDistance+=dt*walking;if(stepDistance>1.42){sound(93,.115,.027);stepDistance=0}}
  }else grounded=riding=false;
+ if(phase===3){if(P.y<top-2.25)orrery.rescue();return}
  if(P.y<bed(P.z)-2.25){returnToMark();tell('回到廊首，已刻的路线保留',1.6);return}
  if(mode==='rec')addSample();
  if(phase===0&&P.z<entry-.1){advance();return}
@@ -1057,11 +1065,12 @@ function harmony(dt){
 function logic(dt){
  if(win){
   win+=dt;vy-=19.8*dt;P.y+=vy*dt;
-  const land=raft.root.visible&&gap(P,B)<1.41?B.y:top;
+  const land=top;
   if(P.y<=land){P.y=land;grounded=true;vy=0;riding=land>top}
   return
  }
  move(dt);
+ if(phase===3){orrery.step();return}
  if(phase===0){
   const on=raft.root.visible&&mode!=='rec'&&Math.hypot(B.x-sealX,B.z-sealZ)<1.49;
   if(on&&!raised){sound(277,.96,.12,0,true);ripple(sealX,bottom+.22,sealZ)}
@@ -1069,17 +1078,549 @@ function logic(dt){
  }else entryH=0;
  if(phase===1)gateH=clamp(gateH+dt*(gates===3?-1.55:1.65),0,1);
  else if(phase>=2)gateH=0;
- if(phase===3&&P.y>=top+1.71&&Math.hypot(P.x,P.z+23.52)<.93){
-  win=.001;finish=elapsed;resetKeys();tellUntil=0;mode='done';hero.root.rotation.y=PI
- }
  harmony(dt)
 }
 
 
+// The orrery hangs well below the player. One baked mesh per moving assembly.
+function makeEclipseVault(parent){
+ const root=group(parent),tau=2*PI,rotors=[];
+ const metals=std(0xffffff,.46,.54,{side:T.DoubleSide,vertexColors:true});
+ const tint=[0x0e1922,0x172936,0x233c46,0x432f25,0x725039,0xad8351,0x659194,0x284c58,0x977a57].map(n=>new T.Color(n));
+ let pos=[],rgb=[],ids=[];
+ function pt(a,r,y,x=0){return [r*sin(a)+x*cos(a),y,-r*cos(a)+x*sin(a)]}
+ function face(k,...p){
+  const n=pos.length/3,c=tint[k];
+  for(const v of p){pos.push(...v);rgb.push(c.r,c.g,c.b)}
+  ids.push(n,n+1,n+2);if(p.length===4)ids.push(n,n+2,n+3)
+ }
+ function flush(x,y,z,speed=0,start=0){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+  g.setIndex(ids);g.computeVertexNormals();
+  const m=mesh(root,g,metals,x,y,z);
+  m.rotation.y=start;if(speed)rotors.push({m,speed,start});
+  pos=[];rgb=[];ids=[];return m
+ }
+ // Turned mouldings and bevels. Each profile entry tints its following edge.
+ function lathe(n,...profile){
+  for(let j=0;j<n;j++){
+   const a=tau*j/n,b=tau*(j+1)/n;
+   for(let i=1;i<profile.length;i++){
+    const [r,y,k]=profile[i-1],[s,h]=profile[i];
+    face(k,pt(a,r,y),pt(b,r,y),pt(b,s,h),pt(a,s,h))
+   }
+  }
+ }
+ function band(r,y,w,h,k,n=80){
+  lathe(n,[r-w,y-h,k],[r-w,y,k],[r+w,y,k],[r+w,y-h])
+ }
+ function strut(a,r,s,y,w,h,k,offset=0,end=offset,tip=w){
+  const p=pt(a,r,y,offset-w),q=pt(a,r,y,offset+w),u=pt(a,s,y,end+tip),v=pt(a,s,y,end-tip);
+  face(k,p,q,u,v);
+  if(!h)return;
+  const low=b=>[b[0],y-h,b[2]],P=low(p),Q=low(q),U=low(u),V=low(v);
+  face(k,p,P,Q,q);face(k,q,Q,U,u);face(k,u,U,V,v);face(k,v,V,P,p)
+ }
+ function jewel(a,r,y,w,l,k){
+  const p=pt(a,r,y,-w),q=pt(a,r,y,w),u=pt(a,r+l,y),v=pt(a,r-l,y),b=pt(a,r,y+w);
+  face(k,p,v,b);face(k,q,u,b);face(k-1,v,q,b);face(k-1,u,p,b)
+ }
+ // Deep ambulatory with pointed bays, brass collars and two levels of piers.
+ const cx=0,cz=-4.3;
+ lathe(120,[25,-25,0],[25,-12,1],[25.5,-11,2],[25.5,-10,0],[26,-9,1],[26,-3.9]);
+ for(const y of [-14,-9.5,-6])band(22.9,y,.72,.92,1,120);
+ for(let j=0;j<32;j++){
+  const a=tau*j/32;
+  strut(a,21.9,24.7,-4.2,.64,19,1);
+  strut(a,21.7,22.2,-4.2,.29,19,2);
+  for(const y of [-4,-10.2,-15]){
+   strut(a,21.3,24.7,y,.96,.68,2);
+   strut(a,21.23,24.8,y-.49,1,.091,4)
+  }
+  for(const s of [-1,1]){
+   strut(a,16.35,22.58,-9.4,.32,.9,1,s*.77,s*2.24,.21);
+   strut(a,16.35,22.58,-9.34,.075,.08,4,s*.77,s*2.24);
+   strut(a,17.6,22.2,-9.4,.2,.8,1,s*1.16,s*.35)
+  }
+ }
+ band(16.25,-9.3,.57,.81,2,112);band(16.68,-9.22,.056,.11,4,112);
+ band(12.9,-14,.77,1.3,1,96);band(9,-19,.38,.76,2,96);
+ flush(cx,0,cz);
+ // Twelve open lancets, an inner chapter ring and a milled outer edge.
+ lathe(120,[9.85,-.62,3],[9.85,-.05,5],[10,.06,2],[10.55,.06,4],[10.65,-.08,0],[10.65,-.62]);
+ lathe(120,[12.97,-.67,3],[12.97,.04,5],[13.08,.11,3],[13.26,.11,1],[13.34,.02,2],[14.4,.02,4],[14.56,.12,3],[14.56,-.69]);
+ for(let i=0;i<120;i++){
+  const a=tau*i/120;
+  strut(a,14.48,14.93,-.09,.19,.45,3,0,0,.14);
+  strut(a,13.46,i%5?13.84:14.28,.046,i%5?.029:.055,0,i%5?4:5);
+  if(i%10)continue;
+  strut(a,10.4,13.11,-.012,.34,.49,3);
+  jewel(a,11.65,0,.31,1.47,5);
+  for(const sign of [-1,1]){
+   strut(a,10.35,12.35,-.04,.087,.24,4,sign*1.48,sign*.33);
+   strut(a,11.95,13.1,-.04,.11,.24,4,sign*.52,sign*1.51);
+   strut(a,10.55,12.2,-.17,.057,.16,4,sign*1.56,sign*2.13);
+  }
+  jewel(a+PI/12,11.74,-.13,.42,1.41,6)
+ }
+ flush(cx,-7.45,cz,-.017);
+ // Nested astronomical circles at different inclinations.
+ for(let j=0;j<3;j++){
+  const r=8.93-j*1.38;
+  band(r,0,.083,.115,j===1?4:7);
+  band(r-.31,0,.022,.04,j===1?8:2);
+  for(let i=0;i<48;i++){
+   strut(tau*i/48,r-.32,r,.007,.026,0,j===1?4:7);
+   if(i%12===0)jewel(tau*i/48,r,.08,.28,.55,j===1?5:6)
+  }
+  const o=flush(0,-11.7-j*1.18,-5.95,(j%2?-.032:.023)*(1+j*.53),j*1.84);
+  o.rotation.order='YXZ';o.rotation.x=.21+j*.25
+ }
+ // Equal tooth pitch at a shared shaft level allows the pinions to mesh.
+ function gear(x,z,y,n,w,phase,finish){
+  const r=n*.133;
+  lathe(n*2,[r-.87,-.57,3],[r-.87,.02,4],[r-.76,.09,finish],[r-.25,.09,4],[r-.16,0,3],[r-.16,-.57]);
+  for(let i=0;i<n;i++)strut(i*tau/n,r-.2,r+.22,-.034,.192,.44,finish,0,0,.135);
+  const spokes=n>=36?8:6;
+  for(let i=0;i<spokes;i++){
+   const a=tau*i/spokes;
+   strut(a,.77,r-.68,0,.32,.48,finish,0,0,.2);
+   strut(a,1.1,r-.91,.022,.06,.026,4);
+   if(r>4)for(const q of [-1,1])strut(a,r*.58,r-.8,-.11,.08,.3,3,.21*q,.97*q);
+   jewel(a,r-.47,.11,.09,.15,5)
+  }
+  lathe(24,[.06,.66,4],[.39,.66,3],[.51,.51,1],[.51,.4,4],[.99,.4,3],[1.13,.22,1],[1.13,-.7,2],[.65,-.7,1],[.65,-7]);
+  flush(x,y,z,w,phase)
+ }
+ for(let s of [-1,1]){
+  const x=16.85*s,z=s*5-3.7;
+  gear(x,z,-5.43,44,.062*s,0,2);
+  gear(x,z-68*.133*s,-5.43,24,-.062*s*44/24,PI/24,4);
+  gear(x+72*.133*s,z,-5.43,28,-.062*s*44/28,PI/28,3);
+  gear(x,z,-10.77,54,-.026*s,0,3)
+ }
+ // Starfield sinks into a cool penumbra. Tiny glints drift at different depths.
+ const voidMat=new T.MeshBasicMaterial({color:0x071622,fog:false});
+ const pit=mesh(root,new T.PlaneGeometry(150,150),voidMat,0,-28,-12);
+ pit.rotation.x=-PI/2;
+ const mist=aura(root,0,-20,-11,32,0x256687,.77);mist.material.fog=false;
+ let state=5973;
+ const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
+ const stars=new T.BufferGeometry(),coords=[];
+ for(let i=0;i<780;i++){
+  const a=random()*tau,r=Math.sqrt(random())*19;
+  coords.push(cos(a)*r,-random()*17,sin(a)*r)
+ }
+ stars.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+ const dust=put(new T.Points(stars,new T.PointsMaterial({color:0x88cacc,size:.093,map:shine,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.78})),root,0,-4.66,-6.2);
+ return function update(t,win){
+  const celebrate=Number(win)||0;
+  for(const {m,speed,start} of rotors)m.rotation.y=start+(t+celebrate*3)*speed;
+  dust.rotation.y=t*.012;
+  dust.position.y=-4.66+.46*sin(t*.39);
+  mist.material.opacity=.68+.09*sin(t*.47)+Math.min(.36,celebrate*.31)
+ }
+}
+
+// The Orrery. In the dial's coordinates, x runs along the spans and z along the lamp rail.
+function makeOrrery(){
+ const room=new T.Scene(), stage=group(room,0,top,0), copper=std(0xb57a49,.76,.36), blued=std(0x1b2b44,.56,.43);
+ const docks=[[-9.75,0],[-2.39,-2.12],[4.97,.26],[12.33,-1.46]];
+ const rail=-14.2, limit=6.62, radius=1.51, width=1.17, span=7.36;
+ const updateVault=makeEclipseVault(stage);
+ room.background=new T.Color(0x071222);room.fog=new T.FogExp2(0x0b1c32,.012);
+ put(new T.HemisphereLight(0xfff3df,0x6488c2,1.19),room);
+ put(new T.DirectionalLight(0xffd2a1,2.23),room,-9,20,7);
+ put(new T.DirectionalLight(0xaacbff,1.91),room,6,10,-13);
+ const islandMat=std(0x485774,.19,.71,{map:rock,bumpMap:rock,bumpScale:.1});
+ const land=group(stage),gate=group(stage),bronze=std(0xe8ad66,.6,.31);
+ const dialLight=light(stage,0xffbf64,11,34,12.33,3.99,-1.46);
+ const shades=[],lamps=[];
+ // A narrow marble keyboard and an opposed rail for the moving sun.
+ const homeX=-10.93;
+ box(land,homeX,-.27,0,3.16,.53,13.98,islandMat);
+ box(land,homeX,-.78,0,3.43,.55,14.18,blued);
+ for(const x of [-12.43,-12.28,-9.52]){
+  box(land,x,.017,0,.059,.037,13.97,brass);
+  box(land,x,-.51,0,.18,.073,14.07,copper)
+ }
+ for(let j=-6;j<=6;j++){
+  box(land,homeX,-.001,j,2.86,.023,.041,steel);
+  for(let s of [-1,1])box(land,homeX+s*1.24,.024,j,.21,.041,.21,brass).rotation.y=PI/4
+ }
+ for(const s of [-1,1]){
+  for(let i=0;i<2;i++)box(land,rail+s*(.19+.09*i),-.11,0,.068,.196,14.4,i?copper:bronze);
+  box(land,homeX,.041,6.81*s,3.24,.13,.17,bronze);
+  post(land,rail,-.68,7.05*s,1.18,.41);diamond(land,rail,.66,7.05*s,.21,milk);
+  for(let j=0;j<3;j++)box(land,rail+1.11,-.65,(.17+j*3.17)*s,2.14,.33,.24,copper)
+ }
+ for(let j=-21;j<=21;j++)box(land,rail,-.09,j*.316,j%3?.38:.9,.048,.061,j%3?old:brass);
+ const sun=group(stage,rail,1.06,0),sunCore=group(sun);
+ const luminous=hot(0xffbf51);
+ for(let i=0;i<3;i++){
+  let r=rim(sunCore,0,0,0,.68+.127*i,.033,i===2?fire:brass);
+  r.rotation.set(i*.79+.19,.18+i*.58,.77)
+ }
+ for(let j=0;j<12;j++){
+  const a=j*PI/6,k=group(sun);k.rotation.y=a;
+  diamond(k,.93,0,0,j%3?.095:.18,fire).rotation.z=PI/2
+ }
+ mesh(sun,new T.IcosahedronGeometry(.49,2),milk);
+ aura(sun,0,0,0,3.5,0xffaa36,1.05);aura(sun,0,0,0,1.85,0xffdc72,1);
+ const sunlamp=light(sun,0xffb337,8.4,31,0,.37,0);
+ const script=box(stage,rail,.052,0,.105,.049,1,jade);
+ const head=diamond(stage,rail,.12,0,.27,jade);
+ box(stage,rail,.045,0,.038,.012,13.5,dim);
+ for(let i=0;i<4;i++){
+  const [x,z]=docks[i],r=i===3?1.82:radius;
+  let body=group(land,x,0,z);
+  drum(body,0,-.19,0,r,.38,islandMat,32);
+  drum(body,0,-.48,0,r+.047,.24,bronze,32);
+  drum(body,0,-.78,0,r-.05,.38,blued,16);
+  for(let j=0;j<16;j++){
+   let o=group(body);o.rotation.y=j*PI/8;
+   box(o,0,-.71,r-.012,.19,.58,.23,j%2?copper:brass);
+   box(o,0,.036,r*.828,.058,.045,j%2?.098:.27,brass)
+  }
+  post(body,0,-6.93,0,5.94,1.01);
+  for(let h of [0,.11,.28])rim(body,0,.04,0,r-h,h===.11?.021:.037,brass);
+  const inlay=hot(0xee983b);rim(gate,x,.064,z,r-.18,.047,inlay);
+  const jewel=group(gate,x,.11,z),ring=group(jewel);
+  for(let j=0;j<3;j++)rim(ring,0,0,0,.47+j*.137,.03,j===1?inlay:copper);
+  for(let j=0;j<8;j++){
+   let k=group(ring);k.rotation.y=j*PI/4;box(k,0,0,.54,.093,.07,.5,j%2?brass:inlay).rotation.y=.32
+  }
+  const shadeLamp=aura(jewel,0,.06,0,2.54,0xfbb138,.34);
+  const needle=group(gate,x,0,z);
+  if(i<3){
+   drum(needle,0,.13,0,.5,.21,blued,12);
+   for(let j=0;j<4;j++){
+    let k=group(needle);k.rotation.y=j*PI*.5;
+    box(k,0,.68,.3,.157,1.2,.14,copper).rotation.x=-.18;
+    box(k,0,.75,.32,.07,.92,.17,brass).rotation.x=-.18
+   }
+   diamond(needle,0,.86,0,.73,inlay);
+   rim(needle,0,1.12,0,.44,.049,bronze).rotation.x=.32;
+   diamond(needle,0,1.59,0,.25,fire);
+   batch(needle)
+  }
+  lamps.push({ring,shadeLamp,inlay,needle});
+  batch(ring)
+ }
+ batch(land);
+ // The live penumbra and its stone counterpart share exactly the same origin and direction.
+ for(let i=0;i<3;i++){
+  const [x,z]=docks[i],projector=group(stage,x,0,z),shade=group(projector),path=group(projector);
+  const ink=new T.MeshBasicMaterial({color:0x030716,transparent:true,opacity:.83,depthWrite:false});
+  const cold=hot(0x928466),edge=hot(0xffc780);
+  box(shade,.5,-.06,0,1,.042,width*2,ink);
+  for(let s of [-1,1]){
+   box(shade,.5,-.017,s*width,1,.04,.046,cold);
+   box(path,.5,-.111,s*(width-.036),1,.245,.12,bronze);
+   box(path,.5,.02,s*(width-.16),1,.041,.04,jade)
+  }
+  for(let j=0;j<10;j++){
+   let u=(j+.5)/10;
+   box(path,u,-.116,0,.097,.22,width*2-.18,j%2?blued:steel);
+   box(path,u,.013,0,.005,.022,.124,jade);
+   for(const s of [-1,1]){
+    box(path,u,.014,.286*s,.007,.032,.51,jade).rotation.y=-s*.085;
+    box(path,u,.011,.868*s,.022,.026,.105,brass)
+   }
+   if(j>1&&j<8){
+    for(let s of [-1,1])box(shade,u,-.016,s*(width-.105),.012,.045,.107,cold)
+   }
+  }
+  for(let s of [-1,1])box(shade,.85,-.006,s*.188,.033,.034,.45,edge).rotation.y=-s*.22;
+  batch(path);batch(shade);
+  const flash=box(projector,.05,.074,0,.011,.027,2*width,jade);
+  const bloom=aura(flash,0,0,0,1,0x42efd2,1);bloom.scale.set(2,2,1);
+  const ray=group(stage,rail,0,0);
+  const haze=new T.MeshBasicMaterial({color:0xffb33a,transparent:true,opacity:.14,depthWrite:false,blending:T.AdditiveBlending});
+  box(ray,.5,.96,0,1,.29,.18,haze);
+  box(ray,.5,.96,0,1,.033,.045,luminous);
+  shades.push({projector,path,shade,ray,ink,cold,edge,flash,since:-2})
+ }
+ const gong=bell.clone(true),rise=group(stage,12.33,0,-1.46);
+ rise.add(gong);gong.position.set(0,5.76,0);gong.scale.setScalar(.62);gong.rotation.set(0,0,0);
+ const tongue=gong.children.find(v=>v.isGroup);if(tongue)tongue.position.y=-4.31;
+ const corona=group(rise,0,2.58,0);
+ for(let i=0;i<3;i++){
+  const o=rim(corona,0,i*.12,0,1.66+i*.09,.025,i===1?brass:fire);o.rotation.x=1.48+i*.09
+ }
+ const halo=aura(rise,0,2.32,0,4.7,0xff9b32,.7);
+ // The last alignment raises an armillary behind the swinging bell.
+ const eclipse=group(stage,16.45,3.12,-6.38),wheel=group(eclipse);
+ eclipse.rotation.y=-.702;
+ const night=hot(0x0c1b31),sunset=hot(0xf8b450);
+ drum(wheel,0,0,-.12,3.71,.11,night,80).rotation.x=PI/2;
+ for(const d of [3.66,3.82,4.06,4.78,5.33,5.52])
+  rim(wheel,0,0,0,d,d===3.82?.068:.035,d===3.82||d===5.33?sunset:bronze).rotation.x=0;
+ for(let j=0;j<72;j++){
+  let tooth=group(wheel);tooth.rotation.z=j*PI/36;
+  box(tooth,0,4.3,.02,.052,j%3?.28:.67,.07,j%3?brass:fire);
+  if(j%6===0){
+   diamond(tooth,0,5.3,0,.59,bronze);diamond(tooth,0,5.28,.2,.28,fire);
+   for(let s of [-1,1])box(tooth,s*.62,4.95,0,.046,1.46,.1,copper).rotation.z=s*1.08
+  }
+ }
+ batch(wheel);aura(eclipse,0,0,.06,13,0xff9030,.48);
+ const chain=group(rise);
+ for(let i=0;i<17;i++){
+  let l=rim(chain,0,5.91+i*.46,0,.205,.056,bronze);l.rotation.set(0,i%2?0:PI*.5,0);l.scale.y*=1.58
+ }
+ batch(chain);
+ const sky=new T.BufferGeometry(),stars=[];
+ for(let j=0;j<940;j++){
+  let angle=j*2.4,r=17+5*sin(j*4.23);
+  stars.push(9+cos(angle)*r,8+sin(j*.51)*12,sin(angle)*r)
+ }
+ sky.setAttribute('position',new T.Float32BufferAttribute(stars,3));
+ const dust=put(new T.Points(sky,new T.PointsMaterial({map:shine,blending:T.AdditiveBlending,transparent:true,color:0xffd48d,size:.187,depthWrite:false,opacity:.93})),stage);
+ const flare=group(stage);
+ for(let i=0;i<4;i++){
+  const f=rim(flare,0,.1*i,0,1,.025,hot(0xffd794));f.material.transparent=true;f.material.depthWrite=false
+ }
+
+ let leg=0,locked=-1,match=false,flareTime=-3,previous=-1;
+ let far=0,near=0;
+ const lane=(i,z)=>docks[i][1]+(docks[i][1]-z)*span/(docks[i][0]-rail);
+ const aligned=(i,z)=>i<3&&Math.abs(lane(i,z)-docks[i+1][1])<=.98;
+ const frozen=()=>mode==='hold'||mode==='ready'||mode==='done';
+ function pulse(x,z){
+  flare.position.set(x,.06,z);flareTime=elapsed
+ }
+ function resetLook(){
+  yaw=0;pitch=.56;overview=true;follow=1;free=false;steady=.32;camLift=top
+ }
+ function shore(keep=false){
+  resetKeys();resetLook();
+  P.set(homeX,top,0);hero.root.rotation.y=PI*.5;mx=mz=vy=coyote=0;grounded=true;riding=false;
+  leg=0;locked=-1;previous=-1;match=false;
+  if(keep&&tape.length>1&&mode!=='rec'){
+   mode='ready';at=length;idx=tape.length-1;B.set(rail,top,tape[idx].z)
+  }else{clearTape();far=near=0;B.set(rail,top,0)}
+  pulse(P.x,P.z)
+ }
+ function enter(){
+  room.add(hero.root,playerShade);
+  shore(false);shifting=.32;
+  tell('灯行影移　灯止影凝',2.6);
+  document.getElementById('veil').animate?.([{backgroundColor:'#f5d99b'},{backgroundColor:'transparent'}],{duration:760,easing:'ease-out'})
+ }
+ function onIsle(i,x=P.x,z=P.z){
+  if(i===0&&x>=-12.44&&x<=-9.42&&Math.abs(z)<=6.9)return true;
+  return Math.hypot(x-docks[i][0],z-docks[i][1])<=(i===3?1.79:radius)
+ }
+ function floor(x,z){
+  if(onIsle(0,x,z))return top;
+  for(let j=1;j<4;j++)if(onIsle(j,x,z))return top;
+  if(locked>=0){
+   const [x0,z0]=docks[locked],u=(x-x0)/span;
+   const dz=docks[locked+1][1]-z0;
+   if(u>=0&&u<=1&&Math.abs(z-z0-u*dz)<=width*Math.hypot(1,dz/span))return top
+  }
+  return -12
+ }
+ // While steering along a live bridge, ease the hero onto its centreline.
+ function steering(dx,dz){
+  if(locked<0||dx<.04||!grounded)return dz;
+  const [x,z]=docks[locked],m=(docks[locked+1][1]-z)/span;
+  const off=P.z-z-(P.x-x)*m;
+  if(P.x<x-1.53||P.x>x+span+.1||Math.abs(off)>1.65||Math.abs(dz/dx-m)> .88)return dz;
+  return m*dx-clamp(off*5,-3.3,3.3)
+ }
+ function safe(x,z){
+  if(grounded&&x>P.x&&onIsle(leg)){
+   const [dx,dz]=docks[leg];
+   if(leg>0&&locked!==leg&&x>dx+.22)return false;
+   if(locked===leg&&x>dx&&Math.abs(z-dz-(x-dx)*(docks[leg+1][1]-dz)/span)>.92)return false
+  }
+  if(mode==='rec')return x>=-12.08&&x<=-9.53&&Math.abs(z)<=limit;
+  return x>=-12.23&&x<=14.22&&Math.abs(z)<=limit
+ }
+ function rescue(){
+  const [x,z]=docks[leg];P.set(leg?x:homeX,top,leg?z:0);
+  resetKeys();coyote=vy=0;grounded=true;hero.root.rotation.y=PI*.5;
+  if(mode==='play')mode='hold';
+  if(mode==='rec'){clearTape();B.z=0}
+  pulse(P.x,P.z);tell(leg?'已回到上一个钟台':'已回到灯轨',1.3)
+ }
+ function sample(force=false){
+  const z=-P.z,tail=tape.at(-1),d=tail?Math.abs(z-tail.z):0;
+  if(tail&&d<(force?.001:.041))return;
+  length+=d;tape.push({z,d:length});B.z=z;far=Math.max(z,far);near=Math.min(z,near);
+  if(length>=36){seal();tell('灯轨已封存',1.25)}
+ }
+ function seal(){
+  mode='ready';at=length;idx=tape.length-1;
+  sound(392,.48);sound(659,.67,.061,.075)
+ }
+ function record(){
+  if(leg>0){shore(false);tell('回到灯轨，可重新刻影',1.6);return}
+  if(mode==='rec'){
+   sample(true);if(mode!=='rec')return;
+   if(length<.28){clearTape();tell('沿灯轨走一段再封存',1.4);return}
+   seal();return
+  }
+  if(!grounded||!onIsle(0)){tell('回到左岸刻影',1.18);return}
+  if(P.x>-9.53)P.x=-9.54;
+  clearTape();locked=-1;mode='rec';near=far=-P.z;sample();sound(392,.56)
+ }
+ function play(){
+  if(mode==='idle')return;
+  if(mode==='rec'){clearTape();tell('已取消刻影',1.1);return}
+  if(!grounded||!onIsle(leg)){tell('离开影桥再转动灯轨',1.2);return}
+  if(mode==='done'){shore(true);tell('灯轨已复位',1.25);return}
+  if(mode==='play'){mode='hold';sound(246,.39);return}
+  locked=-1;mode='play';sound(349,.48)
+ }
+ function drive(dt){
+  if(mode==='idle')B.z=-P.z;
+  if(mode!=='play')return;
+  const speed=aligned(leg,B.z)?1.27:2.74;
+  at=Math.max(0,at-dt*speed);
+  while(idx>1&&tape[idx-1].d>at)idx--;
+  const v=tape[idx],u=tape[idx-1];B.z=lerp(u.z,v.z,clamp((at-u.d)/(v.d-u.d),0,1));
+  if(!at){mode='done';sound(220,.5)}
+ }
+ function step(){
+  if(mode==='rec')sample();
+  match=aligned(leg,B.z);
+  if(match&&previous!==leg){sound(587,.25,.046);sound(880,.28,.033,.07)}
+  previous=match?leg:-1;
+  if(frozen()&&match&&locked!==leg){
+   locked=leg;shades[leg].since=elapsed;
+   sound(147+leg*36.75,.88,.128,0,true);sound(587+leg*147,.46,.07,.076);
+   pulse(...docks[leg+1])
+  }
+  if(locked===leg&&grounded&&onIsle(leg+1)){
+   leg++;match=false;
+   sound([0,392,494,659][leg],1.25,.098,0,true);pulse(...docks[leg]);
+   if(leg===3){
+    win=.001;finish=elapsed;resetKeys();tellUntil=0;mode='done';hero.root.rotation.y=PI/2;return
+   }
+   tell(leg===1?'第一枚钟印苏醒':'第二枚钟印苏醒',1.2)
+  }
+  if(grounded&&leg<3&&onIsle(leg+1)&&locked!==leg)rescue()
+ }
+ function hintLine(){
+  if(mode==='idle')return '在左岸上下行走，刻下提灯的轨迹';
+  if(mode==='rec')return '灯影随步伐移动　·　封存后倒放';
+  if(locked===leg)return '影桥已凝结　·　沿桥前行';
+  if(mode==='done')return '灯已到尽头　·　复位可重放';
+  if(mode==='play'&&match)return '钟印相合　·　停摆';
+  return '灯行影移　·　灯止影凝'
+ }
+ function actions(){
+  const label=mode==='rec'?'封存':leg?'回岸':mode==='idle'?'刻影':'重刻';
+  setText('use',label);setText('ke',label);
+  const replay=$('replay');replay.classList.toggle('primed',mode==='play'&&match);
+  $('kq').classList.toggle('primed',mode==='play'&&match)
+ }
+
+ function render(dt){
+  const t=elapsed,wave=.5+.5*sin(4*t);
+  updateVault(t,win);
+  sun.position.z=B.z;sun.rotation.y=t*.31;sunCore.rotation.set(.6*t,.37*t,t*.36);
+  sunlamp.intensity=26+5*wave;script.visible=head.visible=mode!=='idle';
+  if(script.visible){
+   script.position.z=(near+far)*.5;script.scale.z=Math.max(.08,far-near);head.position.z=tape[0].z
+  }
+  for(let i=0;i<3;i++){
+   const [x,z]=docks[i],a=shades[i],active=i===leg,finished=i<leg;
+   const lined=aligned(i,B.z),solid=i===locked;
+   const dz=(solid||win?docks[i+1][1]:lane(i,B.z))-z;
+   a.projector.visible=!finished||solid||!!win;
+   a.projector.rotation.y=-Math.atan2(dz,span);
+   a.projector.scale.x=Math.min(10.35,Math.hypot(span,dz));
+   a.shade.visible=!solid&&!win;a.path.visible=solid||!!win;
+   const forming=clamp((t-a.since)*2.5,0,1);
+   if(solid){
+    a.path.position.y=-.41*(1-forming)**2;
+    a.flash.position.x=.06+.88*forming
+   }
+   a.flash.visible=solid&&forming<1;
+   a.cold.color.setHex(lined?0x77fff0:active?0xf3b35d:0x65758c);
+   a.edge.color.setHex(lined?0x85ffdf:active?0xffdaa0:0x77979e);
+   a.ink.opacity=active?.71:.46;
+   a.ray.visible=active&&!win;
+   if(active){
+    a.ray.position.z=B.z;a.ray.rotation.y=-Math.atan2(z-B.z,x-rail);a.ray.scale.x=Math.hypot(z-B.z,x-rail)
+   }
+  }
+  for(let i=0;i<4;i++){
+   const o=lamps[i],lit=i<=leg||i===locked+1,aimed=i>0&&aligned(i-1,B.z)&&i>leg;
+   o.inlay.color.setHex(lit?0x6cffda:aimed?0xbafdf5:i===leg+1?0xffbf56:0xba8f57);
+   o.shadeLamp.material.color.copy(o.inlay.color);
+   o.shadeLamp.material.opacity=aimed?.59+wave*.4:lit?.41:.16;
+   o.ring.rotation.y=(i%2?1:-1)*t*(lit?.85:.14);
+   o.needle.position.y=lerp(o.needle.position.y,i===leg&&locked!==leg&&Math.hypot(P.x-docks[i][0],P.z-docks[i][1])>.9?0:-1.98,1-Math.exp(-dt*8));
+   o.needle.rotation.y=t*.63
+  }
+  rise.position.y=win?.17*sin(win*3.5):.06*sin(t*1.32);
+  gong.rotation.z=win?.57*sin(win*3.65)*Math.exp(-win*.26):.024*sin(.84*t);
+  if(tongue)tongue.rotation.z=win?.42*sin(win*3.65+.76):0;
+  halo.material.opacity=win?1.09:.43+.14*wave;
+  eclipse.visible=!!win;chain.visible=dust.visible=!!win||!overview;
+  if(win){eclipse.scale.setScalar(.02+.98*ease(clamp(win/2.49,0,1)));wheel.rotation.z=win*.22}
+  dust.rotation.y=t*.018;
+  dialLight.intensity=win?55+32*sin(win*5):12+6*wave;
+  if(win&&win<.36){flareTime=t;flare.position.set(12.33,.26,-1.46)}
+  flare.visible=t-flareTime<(win?3:1.54);
+  if(flare.visible)flare.children.forEach((s,i)=>{
+   const a=clamp((t-flareTime)/(win?2:1)-i*.16,0,1);
+   s.scale.setScalar(.11+(win?15:2.5)*a);s.material.opacity=a>0?1-a:0
+  });
+  const level=floor(P.x,P.z);
+  playerShade.visible=level>-5;
+  playerShade.position.set(P.x,top+.149,P.z);
+  playerShade.material.opacity=.96/(1+Math.abs(P.y-top)*.75);
+  hero.update(elapsed,dt,Math.hypot(mx,mz),grounded,vy,false,false)
+ }
+ function look(dt){
+  const k=1-Math.exp(-dt*7),ratio=camera.aspect,base=camera.fov*PI/360;
+  follow=lerp(follow,overview?1:0,k);
+  const wide=Math.max(17.66,(touch?38.3:35.6)/ratio),cx=touch?-2.7:-.92;
+  const fovZoom=Math.tan(base)/.318;
+  const goalZoom=lerp(1,fovZoom,follow);
+  let end=win?ease(clamp(win/2.55,0,1)):0;
+  let zoom=lerp(goalZoom,1.13,end);
+  if(Math.abs(camera.zoom-zoom)>.0003){camera.zoom=zoom;camera.updateProjectionMatrix()}
+  camLift=lerp(camLift,P.y,k);
+  const a=pitch+.21,reach=8.3;
+  watch.set(P.x+sin(yaw)*reach*cos(a),camLift+1.23+reach*sin(a),P.z+cos(yaw)*reach*cos(a));
+  rest.set(P.x-sin(yaw),camLift+1.05,P.z-cos(yaw));
+  const dist=wide/.636;
+  watch.lerp(temp.set(cx,top+dist*.911,dist*.412),follow);
+  rest.lerp(temp.set(cx,top,-.24),follow);
+  watch.lerp(temp.set(7.37,top+3.6,4.18),end);
+  rest.lerp(temp.set(12.2,top+2.76,-1.46),end);
+  const speed=steady>0?1:1-Math.exp(-dt*17);
+  camera.position.lerp(watch,speed);cameraTarget.lerp(rest,speed);camera.lookAt(cameraTarget);steady=Math.max(0,steady-dt)
+ }
+ function leave(){
+  scene.add(hero.root,playerShade);camera.zoom=1;camera.updateProjectionMatrix();follow=0;
+  $('replay').classList.remove('primed');$('kq').classList.remove('primed')
+ }
+ return {room,enter,leave,shore,floor,safe,steering,record,play,drive,step,render,look,rescue,hintLine,actions,
+  get progress(){return leg}}
+}
+let orrery;
+function openOrrery(){
+ orrery??=makeOrrery();
+ orrery.enter()
+}
+function renderHall(){gl.render(phase===3?orrery.room:scene,camera)}
+
+
 const keyboard=!touch;
-const pace=$('meter').querySelector('i'),topMsg=$('msg'),phaseTitles=['Ⅰ　镜中门','Ⅱ　断弦栈道','Ⅲ　无声合奏','Ⅳ　最后一声'];
+const pace=$('meter').querySelector('i'),topMsg=$('msg'),phaseTitles=['Ⅰ　镜中门','Ⅱ　断弦栈道','Ⅲ　无声合奏','Ⅳ　借影渡钟'];
 function changeView(){overview=!overview;if(!overview){free=phase!==3;yaw=0;pitch=.48}else free=false}
 function view(dt){
+ if(phase===3){orrery.look(dt);return}
  const isMap=overview||(!free&&phase===0&&mode!=='idle');
  const k=1-Math.exp(-dt*6.5);
  follow=lerp(follow,isMap?1:0,k);
@@ -1092,13 +1633,7 @@ function view(dt){
  rest.set(P.x-.95*sin(yaw),camLift+1.88,P.z-.95*cos(yaw));
  if(phase===0&&!free){watch.x=lerp(P.x,0,.45);watch.z+=1.74;watch.y+=.84;rest.x=lerp(P.x,0,.59);rest.y-=.32;rest.z-=.64}
  if(phase===0&&!isMap&&P.z>entry+.4)watch.z=Math.max(entry+.65,watch.z);
- if(phase===3&&!free){
-  const near=ease(clamp((-P.z-18)/4.9,0,1));
-  watch.x=lerp(P.x*.86,P.x*.5,near);
-  watch.z=Math.min(-10.42,P.z+7.42);
-  watch.y=lerp(top+6.8,top+2.24,near);
-  rest.set(P.x*.72,top+1.02+1.09*near,P.z-2.74+2.59*near)
- }else if(phase>=2&&!isMap&&watch.z>exit-.5)watch.z=exit-.5;
+ if(phase>=2&&!isMap&&watch.z>exit-.5)watch.z=exit-.5;
  watch.x=clamp(watch.x,-9,9);watch.z=Math.max(-25.96,watch.z);
  rest.lerp(temp.set(0,bed(targetZ)+.24,targetZ),follow);
  const tilt=phase===0?.91:phase===1?.89:1.14;
@@ -1111,6 +1646,7 @@ function view(dt){
 }
 const plateColor=0x70f6e3;
 function renderMechanisms(dt){
+ if(phase===3){orrery.render(dt);return}
  door.position.y=bottom-4.29*(1-entryH);
  sensor.color.setHex(raised?plateColor:0xffa84d);
  entryGlyph.rotation.y=elapsed*1.27;entryGlyph.position.y=bottom+.72+.12*sin(2.93*elapsed);
@@ -1150,7 +1686,7 @@ function hud(){
  const act=mode==='rec'?'封存':mode==='idle'?'刻影':'重刻';
  const q=({idle:'回放',rec:'取消',ready:'倒放',play:'停摆',hold:'继续',done:'复位',blocked:'复位'})[mode];
  setText('name',win?'逆时钟廊':phaseTitles[phase]);
- setText('goal',win?'失传的和声重现了':phase===0?'开启镜牢的铜门':phase===1?'一道刻影，唤醒双环　'+pickups.filter(Boolean).length+' / 2':phase===3?'触碰悬钟下的钟舌':'晨星 ✦　霜月 ☾　绯日 ☀　'+note+' / 3');
+ setText('goal',win?'钟声穿过了长夜':phase===0?'开启镜牢的铜门':phase===1?'一道刻影，唤醒双环　'+pickups.filter(Boolean).length+' / 2':phase===3?'踏影抵达悬钟　'+orrery.progress+' / 3':'晨星 ✦　霜月 ☾　绯日 ☀　'+note+' / 3');
  setText('use',act);setText('ke',act);setText('replay',q);setText('kq',q);setText('viewButton',overview?'跟随':'俯瞰');
  $('replay').disabled=mode==='idle';
  $('badge').style.opacity=elapsed<tellUntil&&!win?1:0;
@@ -1164,6 +1700,7 @@ function hud(){
  if(phase===0&&mode==='idle')prompt='刻影会在中线另一侧，倒着走你走过的路';
  else if(phase===0&&mode==='rec')prompt='行走留下轨迹，封存后可倒放';
  else if(phase===2&&!win)prompt='同纹共鸣　·　'+patterns[note]+' '+['✦','☾','☀'][note];
+ if(phase===3&&!win){orrery.actions();prompt=orrery.hintLine()}
  setText('prompt',prompt);
  $('prompt').hidden=!prompt;
 }
@@ -1173,8 +1710,8 @@ function animate(dt){
  while(left>1e-6){const t=Math.min(1/90,left);logic(t);left-=t}
  if(win){
   if(win>.42&&win-dt<=.42)ring();
-  if(win>1.66&&win-dt<=1.66)ripple(0,top+.18,-23.65);
-  if(win>4.42){ended=true;dialog('逆时钟廊 · 完成','镜门已开，双环重新运转，失落的三重和声响彻钟楼。<br>通关用时 <b>'+Math.floor(finish/60)+' 分 '+Math.floor(finish%60)+' 秒</b>。','再走一次',restart);return}
+  
+  if(win>4.42){ended=true;dialog('逆时钟廊 · 完成','最后一道影子落在钟台上，沉默的钟楼终于响了。<br>'+ (direct?'终关':'全程') +'用时 <b>'+Math.floor(finish/60)+' 分 '+Math.floor(finish%60)+' 秒</b>。',direct?'重试终关':'再走一次',()=>restart(direct),direct?'<button id="full">从第一关开始</button>':'');if($('full'))$('full').onclick=()=>restart(false);return}
  }
  renderMechanisms(dt);view(dt);hud()
 }
@@ -1182,7 +1719,7 @@ const clues=[
  ['留意中线两边的位置。你进不了的地方，镜子里的你却可以。','青色钟盘一旦封存就有了重量。铜门与右侧牢笼的圆盘相连。','站到牢笼圆心的对面，刻影后走远几步，封存再倒放。也能在另一头开始刻影，让钟盘直接停在牢笼里。'],
  ['钟盘可以载人。奔跑的速度不会被刻下，脚下路线和它的方向才重要。','双环要在同一趟倒放中穿过。赤栅会挡住钟盘的中心，左廊的尽头恰好映在出口处。','先到左廊最深处，面向入口。开始刻影，观察右侧半透明钟盘，从远环折进两道缺口，再穿近环，最后走回宽阔的入口平台封存。走到对岸的钟盘中心再倒放。'],
  ['站在井的一边，让钟盘出现在另一边。实体钟盘倒放时，你与它之间会绷起光弦。','一道光弦要同时穿过两个同纹的印记。按星、月、日依次完成。可以停摆调整自己的位置，复位会重置和声。','从右廊中段偏远处开始刻影，先向尽头走，再折回右廊靠入口的一端封存。倒放时让钟盘依次停在近端、远端和中段，自己在右廊找角度。'],
- ['只靠自己，哪怕站在钟下也够不到钟舌。','刻影时试着跳起来，看看另一边的钟盘。','站在钟舌正下方刻影，跳到最高处时按封存。落在半空的钟盘上，再跳一次。']
+ ['沿左岸上下走动。看提灯、钟柱和投影末端的位置，哪三样东西应该在一条直线上？','影尖照上下一座钟台时，按停摆让影子凝成桥。先站稳再继续倒放。三座桥所需的灯位顺序，沿一个方向经过不了。','从左岸靠近下端开始刻影，走到最上端，再折回中央偏下几步封存。倒放时，灯依次经过中间偏下、最上端、下端。每当下一座钟台发青光就停摆，走过桥，再继续。']
 ];
 function dialog(title,text,action,fn,extra=''){
  paused=true;resetKeys();$('cover').hidden=false;
@@ -1199,10 +1736,10 @@ function rewind(){if(win)return;returnToMark();resume();tell('已回到本段起
 function pause(){
  if(ended||win)return;
  if(paused){resume();return}
- dialog('试炼暂停','<b>刻影</b>　走出一段路，再次按下封存。<br><b>倒放</b>　钟盘按镜像逆行，可以随时停摆。<br><b>回溯</b>　回到本段起点，保留已封存的路线。'+(touch?'<br>切到跟随视角后，右手拖动镜头。':''),'继续试炼',resume,'<button id="back">本段回溯</button><button id="retry">重新开始</button><button id="sound">音效 '+(muted?'关':'开')+'</button>');
+ dialog('试炼暂停',phase===3?'<b>刻影</b>　沿左岸上下移动，记录提灯走过的路。<br><b>停摆</b>　倒放途中按下即可停灯，再按继续。<br><b>回溯</b>　回到左岸，保留已封存的轨迹。':'<b>刻影</b>　走出一段路，再次按下封存。<br><b>倒放</b>　钟盘按镜像逆行，可以随时停摆。<br><b>回溯</b>　回到本段起点，保留已封存的路线。'+(touch?'<br>切到跟随视角后，右手拖动镜头。':''),'继续试炼',resume,'<button id="back">本段回溯</button><button id="retry">重新开始</button><button id="sound">音效 '+(muted?'关':'开')+'</button>');
  $('back').onclick=rewind;
  $('retry').onclick=()=>dialog('重置试炼？','会移除本次刻影和全部机关进度。','继续试炼',resume,'<button id="yes">从头开始</button>');
- if($('retry'))$('retry').addEventListener('click',()=>{$('yes').onclick=restart});
+ if($('retry'))$('retry').addEventListener('click',()=>{$('yes').onclick=()=>restart(false)});
  $('sound').onclick=()=>{muted=!muted;wake();if(ac){if(muted)ac.suspend().catch(()=>{});else ac.resume().catch(()=>{})}setText('sound',muted?'音效 关':'音效 开');sound(440)}
 }
 $('hint').onclick=hint;$('pause').onclick=pause;$('viewButton').onclick=changeView;
@@ -1239,13 +1776,13 @@ function release(e){if(e.pointerId===stickId){stickId=null;sx=sy=0;$('knob').sty
 for(let type of ['pointerup','pointercancel','lostpointercapture'])addEventListener(type,release);
 $('jump').onpointerdown=hop;$('use').onpointerdown=carve;$('replay').onpointerdown=playback;
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();background()});
-canvas.addEventListener('webglcontextrestored',()=>{gl.render(scene,camera)});
+canvas.addEventListener('webglcontextrestored',()=>{renderHall()});
 let last=0;
 function frame(time){
  requestAnimationFrame(frame);
  if(paused||ended)return;
  let dt=last?clamp((time-last)/1000,.001,.067):.0167;last=time;
- animate(dt);gl.render(scene,camera)
+ animate(dt);renderHall()
 }
 restart();frame(0);
 })();
