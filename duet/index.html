@@ -8807,7 +8807,7 @@ function createGravity(api,saved) {
     const hint=fade?(path.length===r.plan.length?'最短解达成':'本间完成')+' · '+path.length+' 步':
       s.open?'印座已共鸣，走入右下光门':
       dead(s)||
-      ['让两个蓝箱同时对准月印','蓝箱上升能托起金箱','推入紫光柱，金蓝互换','三枚印座要同时点亮'][n];
+      ['让两个蓝箱同时对准月印','金箱不随重力反转 · 蓝箱能托举金箱','推入紫光柱，金蓝互换','三枚印座要同时点亮'][n];
     return {stage:r.name,roomIndex:n,roomCount:rooms.length,canUndo:hist.length>1&&!fade,par:r.plan.length,
       steps:path.length,button:'反转',hint,
       detail:'印座 '+done+'/'+r.seats.length+' · '+(s.up?'重力向上':'重力向下'),
@@ -9099,7 +9099,7 @@ function createSwing(api,saved){
   const bound=(v,l,h)=>max(l,min(h,v)),mix=(a,b,k)=>a+(b-a)*k;
   const gold='#ffda85', ice='#8fefff', green='#95ffce', danger='#ff7049', violet='#e4b5ff';
   const names=['铸链廊','断索悬钟','星盘校射','折光钟阵','焚风竖井','双生闸门','逆时擒纵','月蚀终鸣'];
-  // A checkpoint is a whole gallery. The two final galleries require a clean relay.
+  // Each relay leg is a checkpoint. Only completed legs may bank a feather.
   const stages=[
     ['line'],['break'],['dial'],['glass'],['air'],['vent'],
     ['climb','prism','descent'],['mirror','draft','sprint']
@@ -9127,7 +9127,9 @@ function createSwing(api,saved){
     draft:[240,440,0,0,262,419,200,0,0,327]
   };
   const data=saved?.edition===2?saved:{};
-  let cp=bound(data.cp|0,0,7),part=0,stamp=data.stamp|0,falls=data.falls|0,clock=Number(data.clock)||0;
+  let cp=bound(data.cp|0,0,7),part=bound(data.part|0,0,stages[cp].length-1),stamp=data.stamp|0,falls=data.falls|0,clock=Number(data.clock)||0;
+  let banked=part===2&&data.banked===true;
+  const greenStart=.22,greenEnd=a=>a.cut?.745:.87,aimLimit=11;
   let key,type,anchors,ledges,blades,gates,docks,rim,goal,x,y,vx,vy,camX,wall,rope,last,used,ready,waitUp,over,done=false,dead,fadeIn,boost,t,phase,trail,glints,shake;
   let feather,taken,shot,shotIndex,slope,power,aimClock,gateIndex,lock,reason='';
   const chapter=()=>cp>>1;
@@ -9144,13 +9146,13 @@ function createSwing(api,saved){
         anchors.push(a);
         if(d){
           const low=d===1;
-          blades.push({x:z+(low?79:-3),y:low?495:242,r:low?129:174,d,amp:cp?16:0,phase:i*1.75+cp});
+          blades.push({x:z+(low?79:-3),y:low?495:242,r:low?117:159,d,amp:cp?12:0,phase:i*1.75+cp});
         }
         if(!d&&i>0&&!feather)feather={x:z,y:cp===1?503:261};
         z+=[573,610,566,601,595,572,623,586][(i+cp)%8];
       });
       const a=anchors.at(-1);goal=a.x+477;
-      ledges=[{x:-639,y:456,w:753},{x:goal-228,y:532,w:730}];
+      ledges=[{x:-639,y:456,w:753},{x:goal-(a.d===1?228:308),y:532,w:790}];
     }else if(type==='dial'){
       y=348;docks=[{x:0,y}];
       for(const [target,bounces,u,phi] of circuits[key]){
@@ -9159,7 +9161,7 @@ function createSwing(api,saved){
         const aim=(raw-start.y)/pitch;
         const yy=fold(start.y+(raw-start.y)*u);
         const amp=!gates.length&&cp===2?29:bounces?65:54;
-        const w=bounces?85:94;
+        const w=bounces?94:103;
         gates.push({x:start.x+pitch*u,center:bound(yy,glassTop+w-12,glassBottom-w+12),amp,phi,w,aim,bounces});
         docks.push(end)
       }
@@ -9171,7 +9173,7 @@ function createSwing(api,saved){
       let z=571;
       flights[key].forEach((v,i,a)=>{
         const split=!v?(a[i-1]===0?2:1):0;
-        gates.push({x:z,center:v,split,amp:split?0:cp===4?24:41,w:split?94:cp===4?105:93,phi:i*1.62+cp});
+        gates.push({x:z,center:v,split,amp:split?0:cp===4?20:33,w:split?94:cp===4?121:108,phi:i*1.62+cp});
         if(split===1&&(!feather||key==='vent'))feather={x:z,y:key==='draft'?176:488};
         z+=split===1?516:[404,454,405,475,410][(i+cp)%5]
       });
@@ -9179,7 +9181,7 @@ function createSwing(api,saved){
     }
     if(cp>=6&&part!==1)feather=null;
   }
-  function restart(){part=0;taken=false;begin()}
+  function restart(){taken=banked;begin()}
   restart();
   function scatter(px,py,color,count,force,down=0){
     for(let i=0;i<count;i++){
@@ -9189,7 +9191,7 @@ function createSwing(api,saved){
   }
   const bladeY=b=>b.y+b.amp*sin(phase*2.6+b.phase);
   const nextRing=()=>anchors[last+1];
-  const free=()=>rope&&rope.th>=.24&&rope.th<(rope.a.cut?.64:.86);
+  const free=()=>rope&&rope.th>=greenStart&&rope.th<greenEnd(rope.a);
   function hurt(s){
     if(dead||over||done)return;
     dead=.73;falls++;reason=s;shake=12;rope=shot=null;api.sfx('hit');
@@ -9201,10 +9203,10 @@ function createSwing(api,saved){
   }
   function advance(){
     over=0;
-    if(part+1<stages[cp].length){part++;begin();return}
+    if(part+1<stages[cp].length){part++;banked=taken;begin();api.save();return}
     if(taken)stamp|=1<<cp;
     if(cp===7){done=true;api.sfx('bell');api.finish();return}
-    cp++;restart();api.save();
+    cp++;part=0;banked=false;restart();api.save();
   }
   function take(a){
     const th=atan2(x-a.x,y-a.y),r=hypot(x-a.x,y-a.y);
@@ -9235,11 +9237,11 @@ function createSwing(api,saved){
       q.th+=dt*min(q.v/q.r,q.a.cut?2.15:2.02)*(q.th<-.32&&rate>245?.53:1);
       x=q.a.x+q.r*sin(q.th);y=q.a.y+q.r*cos(q.th);
       vx=q.v*cos(q.th)-rate*sin(q.th);vy=-q.v*sin(q.th)-rate*cos(q.th);
-      if(q.th>=(q.a.cut?.71:.98)){hurt(q.a.cut?'裂环承受不住了，绿弧更短':'摆过了头，在绿弧内松手');return}
+      if(q.th>=greenEnd(q.a)+.09){hurt(q.a.cut?'裂环承受不住了，绿弧更短':'摆过了头，在绿弧内松手');return}
     }else{
       x+=vx*dt;vy+=1450*dt;
       const prev=y;y+=vy*dt;
-      if(x>goal-228&&prev<=500&&y>=500){y=500;vy=0}
+      if(x>ledges[1].x&&prev<=500&&y>=500){y=500;vy=0}
       if(x>=goal){complete();return}
       if(y>628){hurt('落入深渊，在绿弧松手再接下一环');return}
     }
@@ -9258,7 +9260,7 @@ function createSwing(api,saved){
     const a=docks[shotIndex],b=docks[shotIndex+1],g=gates[shotIndex];
     if(!shot){
       aimClock+=dt;
-      if(aimClock>7.6){hurt('钟盘碎裂前发射，按住瞄准可微调');return}
+      if(aimClock>aimLimit){hurt('钟盘碎裂前发射，按住瞄准可微调');return}
       slope=bound(slope+dir*dt*(action?.385:1.08),-1.57,1.57);
       if(action)power=min(1,power+dt*5);
       if(!action&&power){
@@ -9285,7 +9287,7 @@ function createSwing(api,saved){
   }
   function windForce(g){
     if(cp===4||!g||g.split||abs(x-g.x+198)>85)return 0;
-    return g.center<320?540:-540
+    return g.center<320?430:-430
   }
   function glide(dt,dir,action){
     const g=gates[gateIndex];
@@ -9322,7 +9324,11 @@ function createSwing(api,saved){
       if(!action&&(!dir||type!=='dial'))return;
       ready=false;vx=type==='rope'?350:type==='air'?344:0;
     }
-    phase+=dt;clock+=dt;
+    clock+=dt;
+    // Give the thumb time to let go without changing the launch trajectory.
+    if(rope&&rope.th>=greenStart-.035)dt*=rope.a.cut?.64:.70;
+    else if(type==='air')dt*=.86;
+    phase+=dt;
     if(type==='rope')swing(dt,dir,action);
     else if(type==='dial')dial(dt,dir,action);
     else glide(dt,dir,action);
@@ -9330,7 +9336,7 @@ function createSwing(api,saved){
       taken=true;api.sfx('spark');scatter(x,y,gold,21,191)
     }
     if(type!=='dial'){
-      wall=max(x-442,wall+dt*(type==='air'?(cp>=6?331:cp===5?318:283):(cp>=6?383:324)));
+      wall=max(x-442,wall+dt*(type==='air'?(cp>=6?295:cp===5?275:252):(cp>=6?339:292)));
       if(x-wall<60)hurt('塌方追上来了，减少减速时间')
     }
     camX=mix(camX,x-(type==='dial'?232:type==='rope'?324:293)+min(52,abs(vx)*.09),dt*9);
@@ -9347,7 +9353,7 @@ function createSwing(api,saved){
       if(ready)hint=cp===0?'按住钩索出发 · 左放低，右拉高':'裂环的绿弧更短，提前调整绳长';
       else if(rope){
         const d=rope.a.d;
-        hint=free()?'松手飞出，马上再按住':d===1?'从齿轮上方摆过':d===-1?'压低身位，穿过齿轮下方':'绳子进入绿弧就松手';
+        hint=free()?'松手飞出，马上再按住':d===1?'按右收绳，越过齿轮':d===-1?'按左放绳，穿过齿轮下方':'绳子进入绿弧就松手';
         release=free();
       }else hint=nextRing()?'按住钩索接下一环':'冲向钟门';
     }else if(dialing){
@@ -9360,7 +9366,7 @@ function createSwing(api,saved){
       hint=ready?'按住上升，松开下降 · 左右调速':wall>x-180?'塌方逼近，向右加速':p?.split?'双生闸 · 两扇门须走不同高度':windForce(p)?'气流扰动 · 反向修正高度':'短按振翅 · 避开闸刃';
     }
     if(waitUp&&ready)hint='先松开按键，再出发';
-    if(over)hint=part+1<stages[cp].length?'钟门开启 · 继续接力':'钟印已点亮';
+    if(over)hint=part+1<stages[cp].length?'钟门开启 · 到达新存档点':'钟印已点亮';
     if(dead)hint=reason;
     const n=Math.min(8,cp+(part+bound(x/goal,0,1))/stages[cp].length);
     return {tool:type,roomCount:8,roomIndex:cp,stage:h,progress:done?1:n/8,button,left,right,hint,free:!!release,
@@ -9480,7 +9486,7 @@ function createSwing(api,saved){
         if(hot)ring(0,0,40+4*sin(t*6),col,go?5:2);c.restore()
       }
       if(rope){
-        const q=rope,a=q.a,col=go?green:ice,start=PI/2-(a.cut?.64:.86),end=PI/2-.24;
+        const q=rope,a=q.a,col=go?green:ice,start=PI/2-greenEnd(a),end=PI/2-greenStart;
         ring(a.x,a.y,q.r,'#121a24cc',11,start,end);ring(a.x,a.y,q.r,green,5,start,end);
         ring(a.x,a.y,q.r,danger,4,start-.073,start);
         line(a.x,a.y,x,y,'#211726',8);line(a.x,a.y,x,y,col,4);line(a.x,a.y,x,y,'#fffbed',1.4);
@@ -9511,7 +9517,7 @@ function createSwing(api,saved){
             for(let n=0;n<abs(g.bounces);n++)star(o.x+(2*n+1-abs(g.bounces))*14,o.y+(g.bounces<0?-29:29),11,col)
           }else{
             ring(o.x,o.y,96,'#150d18',8);
-            ring(o.x,o.y,96,aimClock>5.5?danger:gold,5,-PI/2,(1-aimClock/7.6)*tau-PI/2)
+            ring(o.x,o.y,96,aimClock>aimLimit-2.5?danger:gold,5,-PI/2,(1-aimClock/aimLimit)*tau-PI/2)
           }
         }
         if(!shot){
@@ -9622,7 +9628,7 @@ function createSwing(api,saved){
     }
     c.restore()
   }
-  return {step,draw,status,clue,snapshot:()=>({edition:2,cp,stamp,falls,clock}),reset:restart}
+  return {step,draw,status,clue,snapshot:()=>({edition:2,cp,part,banked,stamp,falls,clock}),reset:restart}
 }
 
 
@@ -9843,7 +9849,7 @@ const duet=(()=>{
   const items=[['继续',closeCard],['本段重试',retry]];
   if(story)items.push(['改回常规战斗',()=>card('放弃本次试炼？','保留当前远征，按原规则进入本层，入口和出口恢复普通守军。',[['继续试炼',closeCard],['改回战斗',()=>join(false)]])]);
   else items.push(['从头开始',()=>{try{sessionStorage.removeItem('dv-play-'+mode)}catch{}launch(mode)}],['另一个试炼',other],['主游戏',menu]);
-  card('试炼暂停',mode==='swing'?game.clue(0)+'\n每段藏有一枚可选金羽。失误回到本段开头。':'左右走格推箱，反转自己与蓝箱。金箱恒落，蓝箱能把它托起。\n让所有箱子同时落在同色印座上，再进门。可按 Z 撤回一步。',items)
+  card('试炼暂停',mode==='swing'?game.clue(0)+'\n每段藏有一枚可选金羽。接力途中每过一道钟门都会存档。':'左右走格推箱，反转自己与蓝箱。金箱恒落，蓝箱能把它托起。\n让所有箱子同时落在同色印座上，再进门。可按 Z 撤回一步。',items)
  }
  function clue(i){
   if(!mode||won)return;
