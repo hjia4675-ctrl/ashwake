@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e0c10">
   <meta name="description" content="在永夜的钟楼，以刃与余烬穿越七重试炼。">
-  <title>奶娃回响 · 钟塔双试炼</title>
+  <title>奶娃回响 · 钟楼的秘密</title>
   <script>
     window.ashwakeStartError = function (message) {
       var start = document.getElementById("start");
@@ -507,6 +507,11 @@
 #dv[data-mode=swing][data-tool=dial] #dvAction .sight,#dv[data-mode=swing][data-tool=air] #dvAction .wing{display:block}
 #dv #dvMove button,#dv #dvAction{touch-action:none}
 
+#towerFilm[hidden],#towerSkip[hidden]{display:none!important}
+#towerFilm{position:fixed;inset:0;z-index:100000;overflow:hidden;touch-action:none;background:#090611}
+#towerScreen{position:absolute;width:100%;height:100%;inset:0;display:block;max-width:none}
+#towerFilm #towerSkip{position:absolute;right:4%;top:5.4%;z-index:1;border:1px solid #d8b67562;letter-spacing:.13em;background:#100e19ad;color:#f0dfc6;font:normal 14px "Microsoft Yahei",sans-serif;min-width:76px;min-height:36px;border-radius:3px;cursor:pointer;touch-action:manipulation}
+
 </style></head>
 <body>
   <main id="app">
@@ -598,6 +603,10 @@
     </button>
   </div>
   <div id="dvCover" hidden><div id="dvCard" role="dialog" aria-modal="true"><small id="dvOver"></small><h2 id="dvTopic"></h2><p id="dvInfo"></p><div id="dvBtns"></div></div></div>
+</section>
+<section id="towerFilm" hidden aria-label="钟楼的秘密">
+  <canvas id="towerScreen" width="1" height="1"></canvas>
+  <button id="towerSkip" type="button" hidden>跳过　››</button>
 </section>
 
   <script>
@@ -2396,7 +2405,7 @@ function tone(freq, end, time, volume, type="sine", delay=0){
   const t=audio.currentTime+delay, osc=audio.createOscillator(), gain=audio.createGain();
   osc.type=type;osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(Math.max(20,end),t+time);
   gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(volume,t+Math.min(.025,time/4));gain.gain.exponentialRampToValueAtTime(.001,t+time);
-  osc.connect(gain);gain.connect(audioOut);osc.start(t);osc.stop(t+time+.01);
+  osc.connect(gain);gain.connect(audioOut);osc.start(t);osc.stop(t+time+.01);return gain;
 }
 function sfx(name,after=0){
   switch(name){
@@ -2541,9 +2550,7 @@ function restoreExpedition(){
   debris=[];fx=[];floats=[];weaponTraces=[];bannerTimer=shake=flash=0;$("banner").classList.remove("show");
   floor.field=null;invalidateScenery();requestArt(arenas[stage],"high");warmCombatAudio(stage);
   $("home").hidden=true;$("game").hidden=false;state="pause";
-  if(floor.duet?.status==='active'){
-    resize(false);loadSprites(true);duet.launch(floor.duet.kind,true);return true
-  }
+  if(tower.restore())return true;
   nearby=nearInteraction();resize(false);loadSprites(true);drawHud();draw();showPauseMenu();
   return true;
 }
@@ -2677,7 +2684,7 @@ function enter(name){
   const origin=floor.nodes[0];
   Object.assign(player,{x:origin.x,y:origin.y+116,a:-PI/2,attack:0,attackTotal:0,pending:null,buffer:null,edge:0,skill:0,dash:0,dashCd:0,dashMinCd:0,inv:.8,combo:0,comboT:0,parry:0,weaponInput:0,leechUsed:0,dustUsed:0});
   player.moveVX=player.moveVY=0;
-  followCamera();if(newPassage())return;discover();drawHud();
+  followCamera();tower.prepare();discover();drawHud();
   warmCombatAudio(stage);
 }
 function chamberName(node){
@@ -2701,7 +2708,7 @@ function queueEnemy(node,id,x,y,delay,elite=false){
   spawns.push({node,id,x,y,at:scene+delay,elite});
 }
 function scheduleRoom(node){
-  if(floor.duet?.status==='cleared'&&(stage===1||stage===4)&&(node.kind==='entry'||node.kind==='gate')){
+  if(tower.skipRegulars(node)){
     const regulars=node.lineup.split(' ');
     for(let i=0;i<regulars.length;i++){
       const a=TAU*i/regulars.length;
@@ -2829,6 +2836,7 @@ function hurt(e, raw, a, force=1, silent=false, charge=true, killCharge=true){
   }
   if(e.hp<=0){
     playDeathSound(e);
+    if(stage===3&&e.id==="warden"&&player.mirrorBound&&!player.fractured)floor.chainBreak=true;
     dropWeapon(e);
     kills++;
     if(killCharge){
@@ -3594,10 +3602,11 @@ function tick(dt){
   foes=foes.filter(e=>e.hp>0);shots=shots.filter(s=>s.life>0);
   if(p.hp<=0){finish(false);return}
   for(const node of floor.nodes)if(node.visited&&!node.done&&!node.pending&&!foes.some(e=>e.homeRoom===node))clearChamber(node);
+  tower.check();if(state!=="fight")return;
   nearby=nearInteraction();
   if(audio&&audio.currentTime>=nextTone){
     const note=[55,55,65.4,49,55,73.4,65.4,49][ambientStep++%8];
-    tone(note,note,2.1,.14,"sine");tone(note*2,note*1.998,1.35,.05,"triangle",.14);nextTone=audio.currentTime+1.9;
+    tower.remember(tone(note,note,2.1,.14,"sine"),tone(note*2,note*1.998,1.35,.05,"triangle",.14));nextTone=audio.currentTime+1.9;
   }
 }
 
@@ -7257,6 +7266,7 @@ function draw(){
   drawThresholds();
   drawWeaponDrops();
   drawMerchant();
+  tower.drawMirror(actor);
   for(const s of spawns)if(s.at-scene<.7&&(!touchUI||inView(s.x,s.y,70))){
     const f=clamp(1-(s.at-scene)/.7,0,1), c=beasts[s.id].color;
     glow(s.x,s.y,44+22*f,c+"47");circle(s.x,s.y,33*(1-f)+10,c,2);circle(s.x,s.y,16+25*f,c+"7f",1.5);
@@ -7405,6 +7415,8 @@ function floorPlanMarkup(){
     const {x,y}=floor.tribute;
     markers.push(square(x,y,.55,routes.elite.color));
   }
+  const echo=tower.portal();
+  if(echo)markers.push(square(echo.x,echo.y,.99,'#8afaff'));
   const shop=floor.merchant;
   if(shop?.node.visited&&!shop.sold){
     markers.push(`<path d="M0 -.55 .55 0 0 .55 -.55 0Z" transform="translate(${shop.x/TILE} ${shop.y/TILE})" fill="${merchantColor}"/>`);
@@ -7422,7 +7434,7 @@ function showFloorMap(){
   const trapStatus=floor.safe?"陷阱无伤，密道已开":"可关闭陷阱对你的伤害";
   const shop=floor.merchant;
   const shopNote=shop?.node.visited&&!shop.sold?`<span class="merchant-marker">◆ 收钟人 · ${MERCHANT_PRICE} 余烬</span>`:"";
-  const switches=`<div class="map-status"><span class="${floor.safe?"on":""}">止火阀 · ${trapStatus}</span><span class="${floor.hostile?"on":""}">逆流钟 · ${floor.hostile?"机关可伤敌":"可让机关伤敌"}</span>${floor.tribute?'<span class="on">红色方点 · 赤咒馈赠</span>':""}${shopNote}</div>`;
+  const switches=`<div class="map-status">${tower.portal()?'<span class="on">青色方点 · 镜门</span>':""}<span class="${floor.safe?"on":""}">止火阀 · ${trapStatus}</span><span class="${floor.hostile?"on":""}">逆流钟 · ${floor.hostile?"机关可伤敌":"可让机关伤敌"}</span>${floor.tribute?'<span class="on">红色方点 · 赤咒馈赠</span>':""}${shopNote}</div>`;
   const status=floor.bossDoor?.locked?"首领房已封闭":floor.cleared>=floor.nodes.length-1?"出口封印已开":"出口封印未开";
   showModal(heading(rooms[stage][0],`已肃清 ${floor.cleared} / ${floor.nodes.length} 间 · ${status} · 金圆点是你，彩色方点是武器`)+switches+map+row(btn("closeFloorMap","继续探索",true)));
   $("closeFloorMap").onclick=closeFloorMap;
@@ -7449,6 +7461,7 @@ function exitDetails(path,level){
   return `${recovery}\n${healthEffect}${scaling}\n肃清下一层后，烛台旁的钟鸣武库提供 ${ARMORY_OFFER_COUNT} 把随机武器，可选一把。`;
 }
 function nearInteraction(){
+  const passage=tower.interactable();
   if(floor.cleared===floor.nodes.length){
     if(!floor.rewarded&&stage<6){
       if(dist(player,floor.pedestal)<66)return {type:"relic",label:"点亮烛台 · 领取遗物"};
@@ -7467,12 +7480,14 @@ function nearInteraction(){
   if(merchant)return merchant;
   if(chamber?.cache&&chamber.done&&!chamber.claimed&&dist(player,chamber)<66)return {type:"cache",label:"打开余火匣"};
   const loot=floor.loot.filter(item=>!player.weapons.includes(item.id)&&dist(player,item)<62&&floorSight(floor,player,item)).sort((a,b)=>dist(player,a)-dist(player,b))[0];
+  if(passage&&(!loot||dist(player,loot)>dist(player,floor.duet.gate)))return passage;
   return loot?{type:"weapon",loot,label:"拾取 · "+weaponBook[loot.id].name,detail:weaponBook[loot.id].role}:null;
 }
 function interact(){
   if(state!=="fight")return;
   const target=nearInteraction();
   if(!target)return;
+  if(target.type==="echoGate"){tower.enterGate();return}
   if(target.type==="armory"||target.type==="weapon")openWeaponLoot(target.loot);
   else if(target.type==="tribute")showRelicChoice(true);
   else if(target.type==="merchant")showMerchant();
@@ -7493,7 +7508,7 @@ function showRoutes(){
     return `<button class="card" data-pick="${i}" style="--accent:${color}"><span class="icon" aria-hidden="true">${icon}</span><kbd>${i+1}</kbd><b>${name}</b><span class="school">${trade}</span><small>${exitDetails(path,level)}</small></button>`;
   }).join("");
   const title=`下一层 · ${next[0]}`;
-  const note=level===1?'入层试炼 · 钟楼大逃亡。通过后替代入口和出口的普通战斗。':level===4?'入层试炼 · 双重重力世界。通过后替代入口和出口的普通战斗。':next.length===2?"清空其余房间后解封首领房。":`第 ${level+1} 层 · 选中路线后立即下行。`;
+  const note=level===1?'断钟回廊 · 留意入口房上方的倒影。':level===4?'钟楼深处传来异响，留意脚下的石板。':next.length===2?"清空其余房间后解封首领房。":`第 ${level+1} 层 · 选中路线后立即下行。`;
   const armoryNote=floor.armories.length?" 武库奖励可跳过。想领取可以先返回本层。":"";
   showModal(heading(title,note+armoryNote)+`<div class="choices route-options">${choices}</div>`+row(btn("routesBack","返回本层")),paths.map(path=>()=>descend(path)));
   $("routesBack").onclick=closeOptionalChoice;
@@ -7813,7 +7828,7 @@ modalPanel.addEventListener("click",e=>{
   const button=e.target.closest("[data-pick]");if(button)modalChoices[Number(button.dataset.pick)]?.();
 });
 window.addEventListener("keydown",e=>{
-  if(state==="duet")return;
+  if(state==="duet"||state==="tower-film")return;
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   if(!$("curtain").hidden&&e.code==="Tab"){
     const all=[...$("panel").querySelectorAll('button:not(:disabled), [tabindex="0"]')], first=all[0], last=all.at(-1);
@@ -7898,6 +7913,7 @@ function trackMobileCadence(dt){
 }
 function loop(ms){
   requestAnimationFrame(loop);
+  if(state==="tower-film"){tower.play(ms);return}
   if(document.hidden||fieldLost||!ctx||(state!=="fight"&&state!=="descend")){last=mobileTime=0;return}
   const dt=last?clamp((ms-last)/1000,0,touchUI?MOBILE_STEP*4:.033):0;last=ms;
   if(touchUI)trackMobileCadence(dt);
@@ -9129,6 +9145,7 @@ function createSwing(api,saved){
   const data=saved?.edition===2?saved:{};
   let cp=bound(data.cp|0,0,7),part=bound(data.part|0,0,stages[cp].length-1),stamp=data.stamp|0,falls=data.falls|0,clock=Number(data.clock)||0;
   let banked=part===2&&data.banked===true;
+  let rescued=data.rescued===true,rescue=null,perch=null;
   const greenStart=.22,greenEnd=a=>a.cut?.745:.87,aimLimit=11;
   let key,type,anchors,ledges,blades,gates,docks,rim,goal,x,y,vx,vy,camX,wall,rope,last,used,ready,waitUp,over,done=false,dead,fadeIn,boost,t,phase,trail,glints,shake;
   let feather,taken,shot,shotIndex,slope,power,aimClock,gateIndex,lock,reason='';
@@ -9181,8 +9198,7 @@ function createSwing(api,saved){
     }
     if(cp>=6&&part!==1)feather=null;
   }
-  function restart(){taken=banked;begin()}
-  restart();
+  function restart(){rescue=perch=null;taken=banked;begin()}
   function scatter(px,py,color,count,force,down=0){
     for(let i=0;i<count;i++){
       const a=Math.random()*tau,v=force*(.22+.78*Math.random()),life=.21+Math.random()*.35;
@@ -9192,17 +9208,55 @@ function createSwing(api,saved){
   const bladeY=b=>b.y+b.amp*sin(phase*2.6+b.phase);
   const nextRing=()=>anchors[last+1];
   const free=()=>rope&&rope.th>=greenStart&&rope.th<greenEnd(rope.a);
+  // The mirror takes the keeper past the failed obstacle. A suspended rescue
+  // restores at that same safe perch with the single use already consumed.
+  const ease=v=>{v=bound(v,0,1);return v*v*(3-2*v)};
+  function echoPoint(i,lane){
+    const n=type==='rope'?anchors.length:gates.length;
+    i=bound(i|0,1,n);
+    const p={i,lane:lane===1?1:2,taken,atEnd:i===n,x:goal,y:380};
+    if(type==='rope'){
+      p.x=anchors[i]?anchors[i].x-314:goal;p.y=anchors[i]?424:500;
+    }else if(type==='dial'){
+      p.x=docks[i].x;p.y=docks[i].y
+    }else if(!p.atEnd){
+      p.x=gates[i-1].x+88;
+      p.y=gates[i].split===2?(p.lane===1?415:265):bound(gates[i].center||342,242,422);
+    }
+    p.cam=p.x-(type==='dial'?232:type==='air'?300:326);
+    return p
+  }
+  function landEcho(p){
+    rescue=null;perch=p;taken=p.taken;x=p.x;y=p.y;camX=p.cam;wall=x-485;
+    ready=true;used=false;waitUp=!!(api.input.action||api.input.x);
+    vx=vy=power=slope=aimClock=0;trail=[];glints=[];
+    if(type==='rope')last=p.i-1;
+    if(type==='dial')shotIndex=p.i;
+    if(type==='air'){gateIndex=p.i;lock=gates[p.i]?.split===2?p.lane:0}
+    if(p.atEnd)complete();
+  }
+  restart();
+  if(api.echo===true&&rescued&&data.perch?.key===key){
+    const p=echoPoint(data.perch.i,data.perch.lane);
+    p.taken=banked||data.perch.taken===true;landEcho(p)
+  }
   function hurt(s){
-    if(dead||over||done)return;
+    if(dead||over||done||rescue)return;
+    if(api.echo===true&&!rescued){
+      const i=type==='rope'?anchors.findIndex(a=>a.x>x+220):type==='dial'?shotIndex+1:gateIndex+1;
+      perch=echoPoint(i<0?anchors.length:i,y<340?1:2);
+      rescued=true;rescue={age:0,x,y,cam:camX};rope=shot=null;power=boost=shake=0;trail=[];
+      api.sfx('flip');api.save();return
+    }
     dead=.73;falls++;reason=s;shake=12;rope=shot=null;api.sfx('hit');
     scatter(x,y,danger,26,315,-105);
   }
   function complete(){
-    if(dead||over||done)return;
+    if(dead||over||done||rescue)return;
     over=.8;rope=shot=null;shake=4;api.sfx('check');scatter(x,y,gold,42,321);
   }
   function advance(){
-    over=0;
+    over=0;perch=null;
     if(part+1<stages[cp].length){part++;banked=taken;begin();api.save();return}
     if(taken)stamp|=1<<cp;
     if(cp===7){done=true;api.sfx('bell');api.finish();return}
@@ -9314,6 +9368,17 @@ function createSwing(api,saved){
   function step(dt){
     if(done)return;
     t+=dt;fadeIn=max(0,fadeIn-dt);boost=max(0,boost-dt);shake=max(0,shake-dt*26);
+    if(rescue){
+      const u=rescue.age+=dt,move=ease((u-.51)/1.12);
+      if(u>=.41&&u-dt<.41)api.sfx('spark');
+      camX=mix(rescue.cam,perch.cam,move);
+      x=mix(rescue.x,perch.x,move);y=mix(rescue.y,perch.y,move);
+      if(u>=1.82){
+        landEcho(perch);api.sfx('lock');scatter(x,y,ice,17,141);
+        api.save()
+      }
+      return
+    }
     for(const p of glints){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=dt*512;p.life-=dt}
     if(glints.length)glints=glints.filter(p=>p.life>0);
     if(dead){dead-=dt;if(dead<=0){restart();api.say(reason,1.8)}return}
@@ -9322,6 +9387,7 @@ function createSwing(api,saved){
     if(waitUp){if(!action&&!dir)waitUp=false;return}
     if(ready){
       if(!action&&(!dir||type!=='dial'))return;
+      perch=null;
       ready=false;vx=type==='rope'?350:type==='air'?344:0;
     }
     clock+=dt;
@@ -9332,6 +9398,7 @@ function createSwing(api,saved){
     if(type==='rope')swing(dt,dir,action);
     else if(type==='dial')dial(dt,dir,action);
     else glide(dt,dir,action);
+    if(rescue)return;
     if(feather&&!taken&&hypot(x-feather.x,y-feather.y)<(type==='dial'?27:44)){
       taken=true;api.sfx('spark');scatter(x,y,gold,21,191)
     }
@@ -9366,10 +9433,12 @@ function createSwing(api,saved){
       hint=ready?'按住上升，松开下降 · 左右调速':wall>x-180?'塌方逼近，向右加速':p?.split?'双生闸 · 两扇门须走不同高度':windForce(p)?'气流扰动 · 反向修正高度':'短按振翅 · 避开闸刃';
     }
     if(waitUp&&ready)hint='先松开按键，再出发';
+    else if(perch&&ready)hint=type==='rope'?'按住钩索，接住下一环':type==='air'?'按住振翅，继续飞行':'左右瞄准，继续弹射';
     if(over)hint=part+1<stages[cp].length?'钟门开启 · 到达新存档点':'钟印已点亮';
     if(dead)hint=reason;
+    if(rescue)hint='镜中的倒影 · 接住了你';
     const n=Math.min(8,cp+(part+bound(x/goal,0,1))/stages[cp].length);
-    return {tool:type,roomCount:8,roomIndex:cp,stage:h,progress:done?1:n/8,button,left,right,hint,free:!!release,
+    return {tool:type,rescuing:!!rescue,roomCount:8,roomIndex:cp,stage:h,progress:done?1:n/8,button,left,right,hint,free:!!release,
       hooked:!!(rope||power&&!shot),resume:rope?'按住钩索，继续摆荡':'按住瞄准，继续微调',
       detail:'金羽 '+(total+Number(taken&&!done))+'/8　·　失误 '+falls,stats:{total,falls,seconds:Math.round(clock)}};
   }
@@ -9598,7 +9667,7 @@ function createSwing(api,saved){
       line(p.x,p.y,q.x,q.y,boost?gold:ice,9-i*.5);
     }
     c.globalAlpha=1;
-    if(type==='air'&&!dead){
+    if(type==='air'&&!dead&&!rescue){
       const flap=used?sin(t*19)*.4:.22;
       c.save();c.translate(x,y+4);c.rotate(flap+vy*.0008);
       for(let j=0;j<7;j++){
@@ -9608,7 +9677,7 @@ function createSwing(api,saved){
         if(used)star(-w-6-21*((t*3+j*.48)%1),-34,5,ice)
       }c.restore()
     }
-    if(!dead)api.hero(c,x,y+32,{face:1,run:0,air:type!=='rope'||!ready,rope:!!rope,vx,vy,angle:rope?-.28*rope.th:bound(vy*.0006,-.32,.32),t,size:70});
+    if(!dead&&!rescue)api.hero(c,x,y+32,{face:1,run:0,air:type!=='rope'||!ready,rope:!!rope,vx,vy,angle:rope?-.28*rope.th:bound(vy*.0006,-.32,.32),t,size:70});
     for(const p of glints){c.globalAlpha=p.life/p.total;star(p.x,p.y,7,p.color)}
     c.globalAlpha=1;
     if(type!=='dial'&&wall>left-125){
@@ -9622,14 +9691,540 @@ function createSwing(api,saved){
         line(-w,-w*.58,w,-w*.58,'#cd6342',3);star(w+9,0,7,'#ffb268');c.restore();
       }
     }
+    if(rescue){
+      // The two rigged hands share a wrist pivot. Scrub the camera and actors
+      // together while the underlying hazards stay frozen.
+      const u=rescue.age,arrive=ease(u/.41),depart=ease((u-1.29)/.48);
+      const light=ease(u/.19)*(1-ease((u-1.26)/.53)),focus=arrive*(1-ease((u-1.16)/.62));
+      const size=70+56*focus,unit=size/76,cx=mix(x+13*unit,camX+557,focus);
+      const cy=mix(y-40*unit,347+46*cos((u-.44)*3.97),focus);
+      const dist=1-arrive+depart,twist=focus*(.43-.36*ease((u-.41)/.72));
+      const hx=100*dist+sin(u*8)*dist*28,hy=-305*dist;
+      c.save();c.fillStyle='rgba(3,9,26,'+(.63*light)+')';c.fillRect(left,top,span,720);
+      c.translate(cx,cy);c.rotate(twist);
+      c.save();c.globalAlpha=light;
+      const portalY=-238,portalX=44;
+      glow(portalX,portalY,228,'#39d9ff64');
+      glow(0,0,244,'#326db885');
+      c.save();c.translate(portalX,portalY);c.scale(1,.215);
+      ring(0,0,150,'#0c243a',0);ring(0,0,148,ice,5);ring(0,0,118,'#63fff6',3);
+      for(let i=0;i<24;i++){
+        const a=t*1.7+i*tau/24;
+        line(154*cos(a),154*sin(a),172*cos(a),172*sin(a),i%3?ice:gold,3)
+      }c.restore();
+      for(let i=0;i<20;i++){
+        const f=(i*.317+u*.93)%1,px=sin(i*2.4+u*3)*(167-70*f),py=216-f*432;
+        c.globalAlpha=light*sin(PI*f);
+        line(px,py,px+4,py-23,ice,1.3);star(px,py-24,i%3?4:8,'#effffb')
+      }
+      c.restore();
+      c.save();c.globalAlpha=light;
+      const dx=hx+13*unit,dy=hy-72*unit;
+      glow(dx,dy+58*unit,110,'#4ddafa99');
+      // A small reusable buffer keeps the cyan outline on the silhouette,
+      // including the fluttering scarf, instead of blurring individual limbs.
+      if(!rescue.sprite&&typeof document!=='undefined'){
+        const tile=document.createElement('canvas');tile.width=256;tile.height=196;
+        rescue.sprite=tile.getContext('2d')
+      }
+      const a=rescue.sprite;
+      if(a){
+        a.clearRect(0,0,256,196);
+        api.hero(a,85,24,{face:-1,flip:true,rope:true,air:true,t,size,vy:-185});
+        a.globalCompositeOperation='source-atop';a.fillStyle='#43eeff69';a.fillRect(0,0,256,196);
+        a.globalCompositeOperation='source-over';
+        c.shadowColor='#63faff';c.shadowBlur=12;
+        c.drawImage(a.canvas,dx-85,dy-24)
+      }else api.hero(c,dx,dy,{face:-1,flip:true,rope:true,air:true,t,size,vy:-185});
+      c.restore();
+      api.hero(c,-13*unit,72*unit,{face:1,rope:true,air:true,t,size,vy:-165});
+      if(u>.39&&u<1.36){
+        const f=(u-.39)/.97;
+        glow(0,0,65,'#87fcffe3');star(0,0,11,'#fff7dc');
+        c.globalAlpha=1-f;
+        const radius=26+158*Math.sqrt(f);
+        for(let j=0;j<2;j++){
+          const a=u*3+PI*j;
+          ring(0,0,radius,ice,2.8,a,a+2.18);star(radius*cos(a),radius*sin(a),10,gold)
+        }
+      }
+      c.restore()
+    }
     if(over||dead||fadeIn){
       const a=over?max(0,1-over*2.3):dead?max(0,1-dead*2.1):fadeIn/.32;
       c.fillStyle='rgba(6,8,19,'+a+')';c.fillRect(left,top,span,720)
     }
     c.restore()
   }
-  return {step,draw,status,clue,snapshot:()=>({edition:2,cp,part,banked,stamp,falls,clock}),reset:restart}
+  return {step,draw,status,clue,snapshot:()=>({edition:2,cp,part,banked,stamp,falls,clock,rescued,
+    perch:perch?{key,i:perch.i,lane:perch.lane,taken:perch.taken}:null}),reset:restart}
 }
+
+
+// The same suspended bell is seen from the mirror, the foundry and the failing tower.
+// Timings are normalized so resuming a cutscene does not need a particle simulation.
+function drawBellCinema(c,kind,p,echo,shot,view){
+  const {sin,cos,PI,pow,abs,min,max}=Math,tau=PI*2;
+  const seal=kind==='unseal',fall=kind==='fall',crack=kind==='crack';
+  const at=(a,b)=>max(0,min(1,(p-a)/(b-a)));
+  const ease=(a,b)=>{const t=at(a,b);return t*t*(3-2*t)};
+  const hit=(a,len)=>p<a?0:pow(1-at(a,a+len),2);
+  const M='#72fbf3',gold='#ffd899',red='#ff7442',black='#100d19',pale='#fff5ca';
+  const accent=seal?M:crack?red:gold;
+  function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+  function ink(f,s,w=1){
+    if(f){c.fillStyle=f;c.fill()}
+    if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke()}
+  }
+  function line(x,y,u,v,s,w){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);ink(null,s,w)}
+  function oval(x,y,w,h,f,s,k){c.beginPath();c.ellipse(x,y,w,h,0,0,tau);ink(f,s,k)}
+  function jewel(x,y,w,h,f,s,k){
+    c.beginPath();c.moveTo(x,y-h);c.lineTo(x+w,y);c.lineTo(x,y+h);c.lineTo(x-w,y);c.closePath();ink(f,s,k)
+  }
+  function grad(x,y,u,v,...colors){
+    const g=c.createLinearGradient(x,y,u,v);colors.forEach((f,i)=>g.addColorStop(i/(colors.length-1),f));return g
+  }
+  function glow(x,y,r,col){
+    const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col);g.addColorStop(1,col.slice(0,7)+'00');
+    box(x-r,y-r,2*r,2*r,g)
+  }
+  function aura(x,y,r,k,t,col){
+    c.save();c.translate(x,y);c.scale(1,k);c.rotate(t);
+    oval(0,0,r,r,null,col+'88',2);oval(0,0,r-11,r-11,null,col+'55',1);
+    for(let i=0;i<48;i++){
+      c.rotate(tau/48);
+      line(0,r-11,0,r-((i%4)?17:30),col+'af',1.5);
+      if(!(i%4))jewel(0,r,4,11,black,col,1.6);
+    }
+    c.restore()
+  }
+  function burst(t,x,y,color,num=24){
+    if(t<0||t>1)return;
+    c.save();c.globalAlpha*=1-t;
+    for(let i=0;i<num;i++){
+      const a=i*2.4,d=(i*153%365+107)*t;
+      const u=x+d*cos(a),v=y+d*sin(a)+235*t*t;
+      line(u,v,u+cos(a)*(1-t)*23,v+(sin(a)+t)*(1-t)*22,i%3?color:pale,1.2+i%3)
+    }
+    c.restore()
+  }
+  function chain(x,y,u,v,drop){
+    c.save();c.translate(x,y);c.rotate(Math.atan2(v-y,u-x));
+    const len=Math.hypot(u-x,v-y),n=Math.ceil(len/24),d=len/n;
+    for(let j=0;j<n;j++){
+      const xx=d*(j+.5),yy=drop*sin((j+.5)*PI/n);
+      c.save();c.translate(xx,yy);c.rotate(Math.atan(drop*PI*cos((j+.5)*PI/n)/len));
+      const h=j%2?4:10;
+      oval(0,0,d*.68,h,null,'#0b0911',10);oval(0,-1,d*.68,h,null,j%2?'#865737':'#bc8550',5);
+      c.beginPath();c.ellipse(0,-3,d*.68,h,0,PI,1.84*PI);ink(null,gold,1.35);
+      c.restore()
+    }
+    c.restore()
+  }
+  function bell(scale,shake){
+    c.save();c.scale(scale,scale);c.rotate(shake);
+    const metal=grad(-149,0,149,0,'#4b3535','#232334','#80543f','#cb9754','#735040','#423137','#473634','#1b1925','#483132','#9f6344','#503b38');
+    const edge=w=>grad(-w,0,w,0,'#fee599','#694527','#ffdf86','#92592c','#3b2422','#d1904b','#fff2b4');
+    function band(w,y,h){
+      c.beginPath();c.moveTo(-w,y);c.quadraticCurveTo(0,y-21,w,y);c.lineTo(w,y+h);
+      c.quadraticCurveTo(0,y-22+h,-w,y+h);c.closePath();ink(edge(w),black,2.4);
+      c.beginPath();c.moveTo(-w,y+1);c.quadraticCurveTo(0,y-20,w,y+1);ink(null,pale,1.35)
+    }
+    const power=seal?ease(.16,.48):echo?1:0;
+    const split=crack?ease(.42,.66):fall?1:0;
+    const col=split>.35?red:power>.1?M:gold;
+    // Crown, struck lip and cavity are separate to let the clapper swing.
+    oval(0,-167,24,31,null,black,24);oval(0,-167,24,31,null,edge(24),15);
+    oval(0,-167,31,38,null,gold,1.8);
+    c.beginPath();c.moveTo(-165,132);c.bezierCurveTo(-73,44,-139,-130,-31,-145);
+    c.lineTo(31,-145);c.bezierCurveTo(139,-130,73,44,165,132);c.closePath();ink(metal,black,8);ink(null,'#efbd76',2);
+    c.save();c.clip();
+    for(let i=-6;i<=6;i++){
+      const xx=i*18;
+      c.beginPath();c.moveTo(xx*.28,-144);c.quadraticCurveTo(xx,-105,xx,-49);
+      c.bezierCurveTo(xx*1.06,37,xx*1.23,87,xx*1.58,136);ink(null,'#23131672',3);
+      const s=xx*.96;
+      jewel(s,-94+.002*s*s,6,28,'#4424277a','#f2c2789e',1.6)
+    }
+    for(let i=-3;i<=3;i++){
+      const x=i*30,y=27+abs(i)*2;
+      c.beginPath();c.moveTo(x-14,y+26);c.lineTo(x-12,y-24);c.quadraticCurveTo(x-11,y-43,x,y-50);
+      c.quadraticCurveTo(x+11,y-43,x+12,y-24);c.lineTo(x+14,y+26);ink('#251d2375','#e4a65c',1.7);
+      jewel(x,y-11,5,20,'#95623d','#f6ce85',1.4)
+    }
+    const shine=sin(PI*p)*121-138;
+    box(-172,-156,345,300,grad(shine-88,0,shine+72,0,'#fff6c100','#fff6c151','#fff6c100'));
+    c.restore();
+    for(const a of [[42,-142,12],[96,-56,8],[102,-42,5],[120,68,5],[125,80,9],[147,114,8],[169,128,15]])band(...a);
+    oval(0,144,171,27,edge(168),black,3);
+    oval(0,144,158,20,grad(0,120,0,166,'#080916','#1a101c','#a16b39'),gold,2);
+    c.save();c.translate(0,124);c.rotate(-shake*3+sin(p*12)*.18);
+    box(-7,7,14,49,edge(8));oval(0,55,21,24,edge(23),black,4);c.restore();
+    for(let i=-5;i<=5;i++)jewel(i*24,96+i*i*.23,5,7,'#2c2020',gold,1.5);
+    glow(0,8,128,col+'75');
+    jewel(0,8,53,72,edge(55),black,3);
+    jewel(0,8,45,63,'#201b23',gold,2);
+    oval(0,8,32,32,black,col,2);
+    c.save();c.translate(0,8);c.rotate(-tau*power);
+    c.beginPath();c.arc(0,0,22,-.46*PI,1.05*PI);c.quadraticCurveTo(-9,18,3,-22);ink(col);
+    jewel(9,-2,4,10,pale);jewel(4,11,2,4,col);c.restore();
+    if(split){
+      c.save();c.beginPath();c.rect(-95,-98,190,246*split);c.clip();
+      c.beginPath();c.moveTo(19,-98);
+      for(const a of [[2,-69],[15,-37],[-6,-2],[9,19],[-20,33],[-10,60],[-35,76],[-24,95],[-52,116],[-45,148]])c.lineTo(...a);
+      ink(null,black,9);ink(null,red,4);ink(null,pale,1.2);c.restore()
+    }
+    c.restore()
+  }
+  function floorBreak(){
+    // A handful of independently moving shards of the actual room open onto the shaft.
+    const q=at(.5,.73),drop=at(.5,1);
+    box(-100,-100,1480,920,'#0a0a19');
+    glow(685,320,562,echo?'#46618ba9':'#c64b315f');
+    for(let i=-2;i<=2;i++){
+      const u=640+i*293-drop*75,d=drop*950%320;
+      for(let j=-1;j<=3;j++){
+        const v=j*320-d;
+        c.beginPath();c.moveTo(u-133,v+320);c.lineTo(u-133,v+147);
+        c.quadraticCurveTo(u-125,v+68,u,v);c.quadraticCurveTo(u+125,v+68,u+133,v+147);
+        c.lineTo(u+133,v+320);ink('#09081889','#8f704b60',4);
+        line(u,v,u,v+320,'#221829',13);
+        oval(u,v+109,57,57,null,'#aa774e54',3);
+        for(let z=0;z<6;z++)line(u,v+109,u+57*cos(z*tau/6),v+109+57*sin(z*tau/6),'#92695d77',3)
+      }
+    }
+    if(view&&p>.56){
+      const open=ease(.56,.91);
+      c.save();c.globalAlpha*=open;view.bg(c,-326-640*(1-open),-340*(1-open),p*2,0);
+      c.fillStyle='rgba(6,9,25,'+(.46-.32*open)+')';c.fillRect(0,0,1280,720);c.restore()
+    }
+    if(q<1&&shot){
+      for(let i=0;i<12;i++){
+        const a=i*PI/6,f=a+PI/12,d=(.3*q+q*q)*748;
+        c.save();c.translate(640+d*cos(f),390+d*sin(f)+q*q*477);c.rotate(.24*q*sin(i*11));
+        c.beginPath();c.moveTo(0,0);for(const j of [i,i+1]){
+          const b=j*PI/6;
+          if(j===i){c.lineTo(128*cos(b+.12),128*sin(b+.12));c.lineTo(234*cos(b-.035),234*sin(b-.035))}
+          c.lineTo(993*cos(b),993*sin(b));
+          if(j!==i){c.lineTo(234*cos(b-.035),234*sin(b-.035));c.lineTo(128*cos(b+.12),128*sin(b+.12))}
+        }
+        c.closePath();ink('#191321',gold,5);c.clip();
+        c.drawImage(shot,-640,-390,1280,720);box(-650,-400,1300,740,'#0b091976');c.restore()
+      }
+    }
+  }
+  function swing(){
+    const q=at(.5,.73),u=at(.73,.985),th=-.82+1.95*(1-cos(u*PI/2)),hook=814,ring=108,L=360;
+    const x=hook+sin(th)*L+67*(1-q),y=ring+cos(th)*L-150*(1-q*q);
+    const cast=ease(.665,.73);
+    if(cast>0){
+      chain(hook,ring,hook,-48,2);
+      glow(hook,ring,93,M+'a5');oval(hook,ring,30,30,'#181828',gold,5);
+      oval(hook,ring,21,21,null,M,2);jewel(hook,ring,8,17,M);
+      const endX=x+(hook-x)*cast,endY=y+(ring-y)*cast;
+      line(x,y,endX,endY,black,9);line(x,y,endX,endY,M,4);line(x,y,endX,endY,pale,1.4);
+      burst((p-.73)/.17,hook,ring,M,10)
+    }
+    const angle=-th*.37,dx=cos(angle)*16+sin(angle)*45,dy=44-sin(angle)*16+cos(angle)*45;
+    glow(x,y+40,92,'#fbbe685e');
+    if(typeof drawKeeper==='function')drawKeeper(c,x-dx,y+dy,{size:94,t:p*3.1,air:true,face:1,rope:p>.665,angle,vy:(q<1?q*720:-sin(th)*u*950)})
+  }
+  c.save();
+  if(p<=0||(!fall&&p>=1)){
+    if(shot)c.drawImage(shot,0,0,1280,720);c.restore();return
+  }
+  const fade=fall?ease(0,.21):ease(0,.16)*(1-ease(.76,1));
+  const shock=seal?hit(.49,.23):crack?hit(.45,.15)+hit(.60,.22):hit(.12,.1)*.34+hit(.50,.22)*1.9;
+  c.save();
+  c.translate(640+shock*9*sin(p*274),360+shock*13*cos(p*207));
+  c.rotate(fall?-.082*ease(.09,.5)*(1-ease(.50,.78)):shock*.012*sin(185*p));
+  const scale=1+(fall?.19*ease(.12,.5)*(1-ease(.5,.73)):.051*fade)+shock*.056;
+  c.scale(scale,scale);c.translate(-640,-360);
+  if(fall&&p>=.50)floorBreak();
+  else {
+    if(shot)c.drawImage(shot,0,0,1280,720);
+    c.globalAlpha=fade;
+    box(-128,-128,1536,976,grad(0,-36,0,718,'#060515ee','#0b1027bd','#120f21c6'));
+  }
+  const fallY=fall?pow(at(.26,.60),2)*1137:0;
+  const yy=fall?-234+fallY+ease(.05,.26)*67:327-53*ease(0,.22)+ease(.18,.49)*32+(crack?42*ease(.45,.65):0);
+  const size=fall?1.53-.66*ease(.49,.69):.87+.25*ease(.08,.58)+shock*.027;
+  c.translate(640,yy);
+  if(!fall||p<.61){
+    const r=seal?ease(.1,.49):ease(.14,.51);
+    glow(0,0,428,accent+'76');
+    c.save();c.rotate(.16+p*.27);
+    for(let i=0;i<16;i++){
+      c.rotate(PI/8);
+      c.beginPath();c.moveTo(0,0);c.lineTo(-7-i%4*9,-395);c.lineTo(11,-395);ink(accent+(i%3?'0d':'19'))
+    }
+    c.restore();
+    if(!fall){
+      aura(0,15,201+91*r,1,-p*.7,accent);aura(0,15,163+96*r,1,p*.45,gold);
+      if(seal&&p<.55){
+        c.save();c.globalAlpha*=1-ease(.43,.55);aura(0,143-293*r, .96*195,.23,p*1.6,M);c.restore()
+      }
+    }
+    const sway=fall?-.12+.35*ease(.18,.55):crack?-.11*ease(.45,.57)+.17*ease(.6,.78):.037*sin(p*16);
+    for(const dir of [-1,1]){
+      const snap=dir===-1?.45:.60,b=fall?at(.1,.32):crack?at(snap,snap+.24):0;
+      const ax=dir*102,ay=3;
+      const jointX=dir*326,jointY=-174;
+      if(b<1)chain(dir*660,-414,jointX+dir*b*176,jointY+666*b*b,21+b*39);
+      chain(ax,ay,jointX-dir*173*b,jointY+502*b*b,17+48*b);
+      if(crack)burst((p-snap)/.23,jointX,jointY,gold,19)
+    }
+    chain(0,-178*size,0,-yy-117,0);
+    bell(size,sway);
+    if(seal&&p>.49){
+      c.save();c.globalAlpha*=1-ease(.49,.82);
+      aura(0,132,172+626*ease(.48,.85),.28,-p*2.4,M);c.restore();
+      burst((p-.49)/.37,0,0,M,37)
+    }
+    if(crack)glow(0,10,158,red+'66')
+  }
+  c.translate(-640,-yy);
+  if(fall&&p>=.5){
+    c.save();c.globalAlpha=1-ease(.51,.68);
+    glow(640,390,590,'#ffbd8cde');
+    oval(640,390,89+770*ease(.5,.7),74+497*ease(.5,.7),null,pale,10);c.restore();
+    burst((p-.5)/.29,640,390,gold,39);
+    if(p>.526)swing()
+  }
+  c.restore();
+  const light=fall?hit(.50,.092):seal?hit(.49,.1)*.72:hit(.60,.10)*.45;
+  if(light){c.globalAlpha=light*.77;box(0,0,1280,720,pale)}
+  if(fall&&p>.92){c.globalAlpha=ease(.92,1);box(0,0,1280,720,'#060913')}
+  c.restore()
+}
+
+// The mirror belongs to the landing. Its bond belongs to the current expedition.
+const tower=(()=>{
+ const stageBox=$('towerFilm'),screen=$('towerScreen'),c=screen.getContext('2d',{alpha:false});
+ const films={
+   unseal:{duration:2.6,cues:[[.2,'spark'],[.49,'bell'],[.67,'check']]},
+   crack:{duration:1.9,cues:[[.27,'lock'],[.45,'break'],[.60,'break']]},
+   fall:{duration:3.1,cues:[[.12,'break'],[.26,'wind'],[.50,'break'],[.73,'hook'],[.88,'fly']]}
+ };
+ let movie=null,ambient=[];
+ function remember(...gains){ambient=gains.filter(Boolean)}
+ function silence(){
+   const now=audio?.currentTime||0;
+   for(const node of ambient){
+     const v=node.gain.value;node.gain.cancelScheduledValues(now);
+     node.gain.setValueAtTime(v,now);node.gain.linearRampToValueAtTime(0,now+.10)
+   }
+   ambient=[]
+ }
+ function prepare(){
+   if(floor.duet||stage!==1&&stage!==4)return;
+   const n=floor.nodes[0];
+   floor.duet={arc:1,kind:stage===1?'gravity':'swing',status:'hidden',checkpoint:null,won:false,
+     gate:{x:n.x+132*n.flip,y:n.y+32},opened:0,spared:[]};
+ }
+ function reflection(){
+   const n=floor.nodes[0];
+   return {x:n.x+clamp((player.x-n.x)*.66-168*n.flip,-295,295),y:clamp(n.y-87-(player.y-n.y)*.41,camera.y+.212*H,camera.y+H*.39)}
+ }
+ function portal(){
+   const d=floor.duet;
+   return stage===1&&d?.arc&&d.status==='open'?d.gate:null
+ }
+ function interactable(){
+   const pos=portal();
+   if(!pos||scene-floor.duet.opened<1.26||dist(player,pos)>93||!floorSight(floor,player,pos))return null;
+   return {type:'echoGate',label:floor.duet.checkpoint?'继续镜中试炼':'进入镜门',detail:'双重重力世界 · 可稍后再来'}
+ }
+ function enterGate(){
+   if(!interactable())return;
+   floor.duet.status='active';sfx('choose');duet.launch('gravity',true)
+ }
+ function check(){
+   if(state!=='fight')return;
+   const d=floor.duet;
+   if(stage===1&&d?.arc&&d.status==='hidden'&&floor.nodes[0].done){
+     d.status='open';d.from=reflection();d.opened=scene;
+     duet.fx('spark');
+     announce('倒影先走了一步','入口房的镜门已开启 · 也可稍后再来',2.5);
+     saveExpedition()
+   }
+   if(stage===3&&player.mirrorBound&&!player.fractured&&floor.chainBreak){
+     player.fractured=true;delete floor.chainBreak;
+     project('crack');return
+   }
+   if(stage===4&&d?.arc&&d.status==='hidden'&&floor.cleared>=2){
+     d.status='falling';project('fall')
+   }
+ }
+ function leave(won){
+   const d=floor.duet,mirror=d.kind==='gravity'&&d.arc;
+   d.won=false;
+   d.status=won?'cleared':mirror?'open':'declined';
+   if(won&&d.arc){
+     // Transfer the old two-room reward to rooms whose monsters have never spawned.
+     d.spared=floor.nodes.filter(n=>!n.visited&&!n.done&&n.kind!=='entry')
+       .sort((a,b)=>Number(b.kind==='gate')-Number(a.kind==='gate')).slice(0,2).map(n=>n.number);
+     if(mirror)player.mirrorBound=true;
+   }
+   resetInput();closeModal();state='fight';resize(false);followCamera();discover();
+   nearby=nearInteraction();drawHud();draw();
+   if(won&&mirror){project('unseal');return}
+   if(won)announce(d.arc?'逃离钟楼':'试炼通过',rewardNote(d),2.3);
+   else if(mirror)announce('镜门仍在','可在离开本层前回来继续',1.9);
+   saveExpedition()
+ }
+ function rewardNote(d){
+   const count=d.arc?d.spared.length:2;
+   return count?'免去 '+count+' 间普通守军 · 武器仍有机会掉落':'镜中的你仍在同行'
+ }
+ function skipRegulars(node){
+   const d=floor.duet;
+   if(d?.status!=='cleared'||stage!==1&&stage!==4)return false;
+   return d.arc?d.spared.includes(node.number):node.kind==='entry'||node.kind==='gate'
+ }
+ function layout(){
+   if(!movie)return;
+   const rot=innerWidth<innerHeight,w=rot?innerHeight:innerWidth,h=rot?innerWidth:innerHeight;
+   stageBox.style.cssText='width:'+w+'px;height:'+h+'px;transform-origin:0 0;transform:'+(rot?'translateX('+innerWidth+'px) rotate(90deg)':'none');
+   const k=Math.min(devicePixelRatio||1,1.8,Math.sqrt(1120000/(w*h)));
+   screen.width=Math.max(1,Math.round(w*k));screen.height=Math.max(1,Math.round(h*k))
+ }
+ function project(kind){
+   floor.towerFilm=kind;state='tower-film';resetInput();nearby=null;
+   drawHud();draw();saveExpedition();
+   const plate=document.createElement('canvas');
+   plate.width=canvas.width;plate.height=canvas.height;plate.getContext('2d').drawImage(canvas,0,0);
+   silence();movie={kind,plate,time:0,prev:0,cue:0,view:kind==='fall'?makeVaultArt('swing'):null};
+   stageBox.hidden=false;$('towerSkip').hidden=true;$('app').inert=true;
+   layout();play(0)
+ }
+ function play(ms){
+   const m=movie;if(!m)return;
+   if(document.hidden){m.prev=0;return}
+   const f=films[m.kind];
+   m.time+=m.prev?clamp((ms-m.prev)*.001,0,.085):0;m.prev=ms;
+   const p=clamp(m.time/f.duration,0,1);
+   while(m.cue<f.cues.length&&p>=f.cues[m.cue][0]){
+    const [at,sound]=f.cues[m.cue++];duet.fx(sound);
+    if(m.kind==='fall'&&at===.50){tone(86,27,1.3,.44,'triangle');tone(145,36,.5,.21)}
+    if(m.kind==='crack'&&at===.60)tone(93,31,1.4,.33,'triangle')
+   }
+   if(p>=1||!c||c.isContextLost?.()){endFilm();return}
+   if(m.time>.39)$('towerSkip').hidden=false;
+   c.setTransform(screen.width/1280,0,0,screen.height/720,0,0);
+   c.save();drawBellCinema(c,m.kind,p,!!player.mirrorBound,m.plate,m.view);c.restore()
+ }
+ function endFilm(){
+   if(!movie)return;
+   const {kind,view}=movie;
+   movie.plate.width=1;movie=null;stageBox.hidden=true;screen.width=screen.height=1;
+   delete floor.towerFilm;$('app').inert=false;
+   last=nextMobileDraw=mobileTime=0;
+   if(kind==='fall'){
+     floor.duet.status='active';duet.launch('swing',true,view);return
+   }
+   state='fight';resetInput();nearby=nearInteraction();drawHud();draw();
+   if(kind==='unseal')announce('古钟解封',rewardNote(floor.duet),2.5);
+   else announce('悬链断了','深处传来一声熟悉的钟鸣',2.05);
+   saveExpedition()
+ }
+ function restore(){
+   prepare();
+   if(floor.towerFilm&&Object.hasOwn(films,floor.towerFilm)){
+     resize(false);loadSprites(true);project(floor.towerFilm);return true
+   }
+   if(floor.duet?.status==='active'){
+     resize(false);loadSprites(true);duet.launch(floor.duet.kind,true);return true
+   }
+   return false
+ }
+ $('towerSkip').onclick=endFilm;
+ addEventListener('resize',layout);
+ addEventListener('keydown',e=>{
+   if(movie&&!e.repeat&&e.code==='Escape'){e.preventDefault();endFilm()}
+ });
+
+ function drawMirror(actor){
+   if(stage!==1||!floor.duet?.arc)return;
+   const d=floor.duet,room=floor.nodes[0];
+   if(d.status!=='hidden'&&d.status!=='open'||!inView(room.x,room.y,376))return;
+   const following=d.status==='hidden',v=d.gate,age=following?0:scene-d.opened;
+   if(following&&chamber!==room)return;
+   const travel=clamp(age/1.54,0,1),u=travel*travel*(3-2*travel),time=visualTime;
+   const c=ctx,blue='#99edff',brass='#efbd72';
+   function ellipse(x,y,w,h,col,l=1,a=0,b=TAU){
+     c.strokeStyle=col;c.lineWidth=l;c.beginPath();c.ellipse(x,y,w,h,0,a,b);c.stroke()
+   }
+   function diamond(x,y,w,h,col){
+     c.beginPath();c.moveTo(x,y-h);c.lineTo(x+w,y);c.lineTo(x,y+h);c.lineTo(x-w,y);c.closePath();c.fillStyle=col;c.fill()
+   }
+   if(!following&&inView(v.x,v.y,200)){
+     const rise=clamp((age-.25)/1.18,.001,1);
+     c.save();c.translate(v.x,v.y);
+     glow(0,-15,143,'#45beff50');
+     c.save();c.scale(1,.45);c.rotate(time*.28);
+     const radius=18+rise*73;
+     for(const [r,col,w] of [[1,'#0d1623dc',6],[1,'#d7aa66a8',1.8],[.86,'#5de1ffa9',1.5],[.64,'#bceaf478',1]]){
+       ellipse(0,0,radius*r,radius*r,col,w)
+     }
+     for(let i=0;i<36;i++){
+       c.rotate(TAU/36);diamond(0,radius*.92,i%3===0?2.6:1.2,i%3===0?9:3,i%3===0?blue:brass)
+     }
+     c.rotate(-time*.81);
+     for(let i=0;i<4;i++){c.rotate(Math.PI/2);ellipse(0,0,radius*.72,radius*.72,'#ffe3a6cc',2,.12,1.14)}
+     c.restore();
+     c.scale(.38+.62*rise,rise);
+     c.translate(0,-74);
+     const glass=c.createLinearGradient(0,-80,0,75);
+     glass.addColorStop(0,'#142338');glass.addColorStop(.53,'#10364fee');glass.addColorStop(1,'#77d6ded9');
+     const frame=c.createLinearGradient(-52,0,53,0);
+     ['#653518','#f4c990','#533321','#d1a45e','#f9d8a2','#674329'].forEach((ink,i)=>frame.addColorStop(i/5,ink));
+     c.beginPath();c.ellipse(0,0,46,73,0,0,TAU);c.fillStyle=glass;c.fill();
+     c.save();c.clip();
+     for(let i=0;i<26;i++){
+       const q=(i*31.81+time*9)%162-81;
+       c.fillStyle='#c9f7ff19';c.fillRect(Math.sin(i*32+time*.25)*29-17,q,40,1.6);
+       diamond(Math.sin(i*1.74)*43,-q,1,2+(i%3),'#acffffaa')
+     }
+     c.translate(0,4*Math.sin(time*2));c.globalAlpha=.62*clamp((age-1.15)*2.5,0,1);
+     drawKeeper(c,0,-29,{flip:true,face:-room.flip,t:time,size:65});
+     c.globalCompositeOperation='screen';c.fillStyle='#4fbcd37b';c.fillRect(-48,-75,96,150);
+     c.restore();
+     ellipse(0,0,48,75,'#0b1524',11);ellipse(0,0,48,75,frame,7);
+     ellipse(0,0,44,71,blue,1.8);ellipse(0,0,52,78,brass,1.2);
+     for(const s of [-1,1]){
+       c.save();c.scale(s,1);
+       for(let i=0;i<3;i++){
+         c.fillStyle=frame;c.beginPath();c.moveTo(42,30-i*17);c.quadraticCurveTo(59,6-i*17,55+i*6,-29-i*14);
+         c.quadraticCurveTo(65+i*5,-1-i*15,42,40-i*17);c.fill()
+       }
+       diamond(48,0,6,14,brass);diamond(48,0,3,8,blue);
+       c.restore()
+     }
+     diamond(0,-75,10,20,frame);diamond(0,-75,5,13,blue);glow(0,-75,31,'#7beaff9a');
+     c.restore()
+   }
+   if(travel>=1)return;
+   const start=following?reflection():d.from;
+   if(!start)return;
+   const x=start.x+(v.x-start.x)*u,y=start.y+(v.y-104-start.y)*u-21*Math.sin(Math.PI*u);
+   c.save();c.translate(x,y+2*Math.sin(time*2));
+   c.globalAlpha=following?.76:.96*(1-Math.pow(travel,5));
+   const shaft=c.createLinearGradient(0,-56,0,98);
+   shaft.addColorStop(0,'#7fdfff00');shaft.addColorStop(.4,'#8cedff39');shaft.addColorStop(1,'#7dcaff00');
+   c.fillStyle=shaft;c.fillRect(-34,-56,68,154);glow(0,29,72,'#61cdf861');
+   ellipse(0,0,50,9,blue,1.3);ellipse(0,0,41,6,'#fff8d5dc',1);
+   for(let i=0;i<13;i++)diamond(39*Math.cos(i*4.7+time*.3),((time*25+i*31)%89)-10,1.1,2+i%4,blue);
+   if(following&&actor){
+     c.save();c.scale(.84,-.84);c.drawImage(actor.sheet,-112,-132,224,208);
+     c.globalCompositeOperation='lighter';c.globalAlpha=.13;c.drawImage(actor.sheet,-112,-132,224,208);c.restore()
+   }else{
+     drawKeeper(c,0,0,{flip:true,face:following?Math.sign(Math.cos(player.a)):Math.sign(v.x-start.x)||1,run:following?+player.moving:1,size:67,t:time})
+   }
+   c.restore()
+ }
+ return {remember,prepare,portal,interactable,enterGate,check,leave,play,restore,drawMirror,skipRegulars}
+})();
 
 
 const duet=(()=>{
@@ -9747,7 +10342,7 @@ const duet=(()=>{
   if(won)return;
   won=true;doneTime=0;clean();persist()
  }
- function launch(type,inside=false){
+ function launch(type,inside=false,view=null){
   if(mode)stop();
   mode=type;story=inside;lastWrite=-1;reveal=won=paused=resumeHook=false;
   lastMS=bank=dtClock=msgEnd=doneTime=budget=0;fade=.38;clueRoom='';clueNumber=0;armed=false;
@@ -9757,8 +10352,8 @@ const duet=(()=>{
   let data=null;
   if(story)data=floor.duet.checkpoint;
   else try{data=JSON.parse(sessionStorage.getItem('dv-play-'+mode))}catch{}
-  bg=makeVaultArt(type);
-  const api={...bg,input,hero:drawKeeper,sfx:fx,save:()=>persist(true),say,finish:finishRun};
+  bg=view||makeVaultArt(type);
+  const api={...bg,echo:!!(story&&floor.duet.arc&&player.mirrorBound),input,hero:drawKeeper,sfx:fx,save:()=>persist(true),say,finish:finishRun};
   game=(type==='swing'?createSwing:createGravity)(api,data);
   layout();frame=requestAnimationFrame(tick);
   if(story&&floor.duet.won){won=true;doneTime=2;result();return}
@@ -9805,12 +10400,10 @@ const duet=(()=>{
  function menu(){if(story)return;location.assign(location.href.split(/[?#]/)[0])}
  function join(success){
   if(!story||!mode)return;
-  stop();floor.duet.status=success?'cleared':'declined';floor.duet.won=false;
-  resetInput();closeModal();state='fight';resize(false);followCamera();discover();drawHud();draw();saveExpedition();
-  if(success)announce('试炼通过','入口和出口守军已撤走 · 武器掉落照常结算',2.1)
+  stop();tower.leave(success)
  }
  function result(){
-  const items=story?[[rooms[stage][0]+' · 继续远征',()=>join(true)]]:
+  const items=story?[[(floor.duet.arc&&mode==='gravity'?'解除古钟封印':rooms[stage][0]+' · 继续远征'),()=>join(true)]]:
    [['挑战'+titles[mode==='swing'?'gravity':'swing'],()=>other()],['再玩一次',()=>launch(mode)],['进入主游戏',menu]];
   const sn=game.snapshot(),stats=game.status().stats;
   let title,desc,record='',key='dv-best-2-'+mode;
@@ -9833,7 +10426,7 @@ const duet=(()=>{
     try{const old=Number(localStorage.getItem(key));if(!old||total<old){localStorage.setItem(key,total);if(old)record+='　新纪录'}}catch{}
    }
   }
-  card(title,[desc,record,story?'入口和出口已解除普通守军，精英仍需迎战。':''].filter(Boolean).join('\n'),items)
+  card(title,[desc,record,story?(floor.duet.arc&&mode==='gravity'?'镜中人把手搭在最后一道封印上。':'前路已通，精英仍需迎战。'):''].filter(Boolean).join('\n'),items)
  }
  function other(){
   const next=mode==='swing'?'gravity':'swing';let u=new URL(location.href);u.searchParams.set('play',next);
@@ -9847,7 +10440,10 @@ const duet=(()=>{
   if(!mode||won)return;
   persist();
   const items=[['继续',closeCard],['本段重试',retry]];
-  if(story)items.push(['改回常规战斗',()=>card('放弃本次试炼？','保留当前远征，按原规则进入本层，入口和出口恢复普通守军。',[['继续试炼',closeCard],['改回战斗',()=>join(false)]])]);
+  if(story){
+    const mirror=floor.duet.arc&&mode==='gravity';
+    items.push([mirror?'暂离镜门':'返回常规战斗',()=>card(mirror?'暂时离开镜中世界？':'放弃本次试炼？',mirror?'保留当前解谜进度，离开本层前可从入口镜门回来。':'回到刚才的房间，继续探索本层。未进入的房间保留全部守军。',[['继续试炼',closeCard],[mirror?'暂时离开':'返回战斗',()=>join(false)]])]);
+  }
   else items.push(['从头开始',()=>{try{sessionStorage.removeItem('dv-play-'+mode)}catch{}launch(mode)}],['另一个试炼',other],['主游戏',menu]);
   card('试炼暂停',mode==='swing'?game.clue(0)+'\n每段藏有一枚可选金羽。接力途中每过一道钟门都会存档。':'左右走格推箱，反转自己与蓝箱。金箱恒落，蓝箱能把它托起。\n让所有箱子同时落在同色印座上，再进门。可按 Z 撤回一步。',items)
  }
@@ -9903,19 +10499,14 @@ const duet=(()=>{
  const freeze=()=>{if(mode&&!paused&&!won)pauseTrial()};
  addEventListener('blur',freeze);document.addEventListener('visibilitychange',()=>{if(document.hidden)freeze()});
  addEventListener('resize',layout);field.oncontextlost=e=>{e.preventDefault();freeze()};field.oncontextrestored=layout;
- return {launch,pre,owned:()=>!!mode}
+ return {launch,pre,owned:()=>!!mode,fx}
 })();
 
 
-function newPassage(){
-  const kind=stage===1?'swing':stage===4?'gravity':null;
-  if(!kind)return false;
-  floor.duet={kind,status:'active',checkpoint:null,won:false};
-  duet.launch(kind,true);return true
-}
+
 function showDuet(){
   const choices=['swing','gravity'].map(k=>()=>{const u=new URL(location.href);u.searchParams.set('play',k);location.assign(u.href)});
-  showModal(heading('钟塔双试炼','可直接体验两种玩法。完整远征会在第 2 层和第 5 层进入试炼，独立于原版存档。')+
+  showModal(heading('钟塔双试炼','直达可单独练习。选择开始远征，在第二层入口留意倒影，揭开钟楼的秘密。')+
    row(btn('runSwing','钟楼大逃亡',true),btn('runGravity','双重重力世界'),btn('backDuet','返回')),choices);
   $('runSwing').onclick=choices[0];$('runGravity').onclick=choices[1];$('backDuet').onclick=closeModal
 }
