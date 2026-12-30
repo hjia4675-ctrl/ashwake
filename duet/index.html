@@ -7660,6 +7660,7 @@ function confirmLeave(){
 function resume(){
   if(state!=="pause")return;
   wakeAudio();resetInput();
+  if(floor.duet?.relicOffer&&tower.bothCleared()){tower.showReward();return}
   if(floor.rewardOffer&&!floor.rewarded){showRelicChoice();return}
   state=descent?"descend":"fight";closeModal();
 }
@@ -10056,6 +10057,28 @@ const tower=(()=>{
      d.status='falling';project('fall')
    }
  }
+ function bothCleared(){
+   const d=floor?.duet;
+   return stage===4&&d?.arc===1&&d.kind==='swing'&&!!player.mirrorBound&&!d.relicClaimed
+ }
+ function showReward(){
+   const d=floor.duet;
+   if(!bothCleared()||d.status!=='cleared')return;
+   // Keep this draft separate from the candle and the elite tribute, including across reloads.
+   const offer=d.relicOffer??offerRelics(5);
+   d.relicOffer=previousRelicOffer=offer;
+   state='reward';resetInput();
+   function take(r){
+     if(state!=='reward'||floor.duet!==d||d.relicClaimed||d.relicOffer!==offer||!grantRelic(r))return;
+     d.relicClaimed=true;delete d.relicOffer;
+     state='fight';closeModal();nearby=nearInteraction();sfx('choose');
+     announce(relicTitle(r),'双试炼额外奖励 · 本层通关仍可领取遗物',1.9);
+     drawHud();saveExpedition()
+   }
+   const note='镜门与钟楼均已通过，额外选一件。本层通关奖励保留。';
+   showModal(heading('双试炼 · 余烬遗物',note+(touchUI?'':RELIC_STACK_NOTE))+cards(offer,'rewards'),offer.map(r=>()=>take(r)));
+   saveExpedition()
+ }
  function leave(won){
    const d=floor.duet,mirror=d.kind==='gravity'&&d.arc;
    d.won=false;
@@ -10069,6 +10092,7 @@ const tower=(()=>{
    resetInput();closeModal();state='fight';resize(false);followCamera();discover();
    nearby=nearInteraction();drawHud();draw();
    if(won&&mirror){project('unseal');return}
+   if(won&&bothCleared()){showReward();return}
    if(won)announce(d.arc?'逃离钟楼':'试炼通过',rewardNote(d),2.3);
    else if(mirror)announce('镜门仍在','可在离开本层前回来继续',1.9);
    saveExpedition()
@@ -10223,7 +10247,7 @@ const tower=(()=>{
    }
    c.restore()
  }
- return {remember,prepare,portal,interactable,enterGate,check,leave,play,restore,drawMirror,skipRegulars}
+ return {bothCleared,showReward,remember,prepare,portal,interactable,enterGate,check,leave,play,restore,drawMirror,skipRegulars}
 })();
 
 
@@ -10403,7 +10427,8 @@ const duet=(()=>{
   stop();tower.leave(success)
  }
  function result(){
-  const items=story?[[(floor.duet.arc&&mode==='gravity'?'解除古钟封印':rooms[stage][0]+' · 继续远征'),()=>join(true)]]:
+  const bonus=story&&mode==='swing'&&tower.bothCleared();
+  const items=story?[[(bonus?'领取遗物 · 五选一':floor.duet.arc&&mode==='gravity'?'解除古钟封印':rooms[stage][0]+' · 继续远征'),()=>join(true)]]:
    [['挑战'+titles[mode==='swing'?'gravity':'swing'],()=>other()],['再玩一次',()=>launch(mode)],['进入主游戏',menu]];
   const sn=game.snapshot(),stats=game.status().stats;
   let title,desc,record='',key='dv-best-2-'+mode;
@@ -10426,7 +10451,7 @@ const duet=(()=>{
     try{const old=Number(localStorage.getItem(key));if(!old||total<old){localStorage.setItem(key,total);if(old)record+='　新纪录'}}catch{}
    }
   }
-  card(title,[desc,record,story?(floor.duet.arc&&mode==='gravity'?'镜中人把手搭在最后一道封印上。':'前路已通，精英仍需迎战。'):''].filter(Boolean).join('\n'),items)
+  card(title,[desc,record,story?(bonus?'两项试炼已完成，额外获得一次遗物五选一。':floor.duet.arc&&mode==='gravity'?'古钟即将解封。再通过钟楼逃亡，可额外选一件遗物。':'前路已通，精英仍需迎战。'):''].filter(Boolean).join('\n'),items)
  }
  function other(){
   const next=mode==='swing'?'gravity':'swing';let u=new URL(location.href);u.searchParams.set('play',next);
